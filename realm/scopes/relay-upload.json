@@ -1,0 +1,9 @@
+{
+  "name": "relay:upload",
+  "protocol": "openid-connect",
+  "description": "Upload through the Walrus relay origin (machine clients only)",
+  "attributes": {
+    "include.in.token.scope": "true",
+    "display.on.consent.screen": "false"
+  }
+}

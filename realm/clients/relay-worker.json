@@ -1,0 +1,37 @@
+{
+  "clientId": "relay-worker",
+  "name": "access-gate Worker (machine client for the Walrus relay origin)",
+  "protocol": "openid-connect",
+  "publicClient": false,
+  "clientAuthenticatorType": "client-jwt",
+  "standardFlowEnabled": false,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": true,
+  "frontchannelLogout": false,
+  "defaultClientScopes": [
+    "relay:upload"
+  ],
+  "attributes": {
+    "token.endpoint.auth.signing.alg": "ES256",
+    "use.jwks.string": "true",
+    "jwks.string": "{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"-e5n-ZwwZQI49ZUHZWmOFhUv8AnKiKe7aOLq-ELoB0U\",\"y\":\"9JD6lVIr2jmakC6VhKgwJHmHnePp3-NHOfpRe367Niw\",\"use\":\"sig\",\"alg\":\"ES256\",\"kid\":\"relay-worker-1\"}]}",
+    "dpop.bound.access.tokens": "true",
+    "access.token.header.type.rfc9068": "true",
+    "access.token.lifespan": "300",
+    "use.refresh.tokens": "false"
+  },
+  "protocolMappers": [
+    {
+      "name": "relay-audience",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "config": {
+        "included.custom.audience": "https://walrus-storage-relay-origin.meddleware.dev",
+        "access.token.claim": "true",
+        "id.token.claim": "false",
+        "introspection.token.claim": "false"
+      }
+    }
+  ]
+}

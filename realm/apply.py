@@ -10,8 +10,10 @@ a realm. What it builds:
     one-time-password page (one form with username and password, generic errors) for a first enrolment and for break-glass, which sends the user to register a key;
   * Keycloak's account console disabled (it cannot run under the strict policy; see disable_account_console);
   * the realm roles in ROLES (`--grant NAME ROLE` gives one to a user; `--set-email NAME EMAIL` sets an email);
+  * one client scope per file in `realm/scopes/*.json` (a ClientScopeRepresentation), made before the clients;
   * one client per file in `realm/clients/*.json` (a Keycloak ClientRepresentation). `${NAME}` in a file is replaced by the environment variable
-    NAME, so secrets and public keys never sit in git; a missing variable stops the run.
+    NAME, so secrets never sit in git (a public key set, such as a machine client's `jwks.string`, is public by design and is written in the file); a missing variable stops the run.
+    `defaultClientScopes` (names) and `protocolMappers` in a client file are applied by explicit calls after the client exists.
 
 The operator user is created by `--operator <username>` (with the bootstrap attribute, a random one-time password printed once to stdout, and the
 register-key required action). Re-running it for an existing user resets them to that bootstrap state, which is the break-glass: the lost credential
@@ -38,6 +40,8 @@ REALM = os.environ.get("REALM", "meddleware")
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Where the client files are read from (CLIENTS_DIR overrides it, for the smoke test's fixtures).
 CLIENTS = os.environ.get("CLIENTS_DIR", os.path.join(HERE, "clients"))
+# Where the client scopes are: one file per scope (SCOPES_DIR overrides it in tests).
+SCOPES = os.environ.get("SCOPES_DIR", os.path.join(HERE, "scopes"))
 # The Content-Security-Policy of every page the realm serves (the login pages and the account console): scripts and styles only from Keycloak's own origin, nothing inline, no plug-ins, no framing, no
 # <base>. (No form-action: Chromium applies it to the redirect after a form post, which goes back to the application.) CSP_MODE=report-only sends it as a report-only header while it is being tried out.
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'none'; "
@@ -280,6 +284,9 @@ def ensure_clients(dry):
                 if not flow:
                     die(f"{path}: no flow {ref[1:]}")
                 overrides[binding] = flow[0]["id"]
+        # Scopes and mappers are applied by explicit calls below (a client update does not reliably replace them), so they are taken out of the body.
+        scopes = client.pop("defaultClientScopes", [])
+        mappers = client.pop("protocolMappers", [])
         # Clients are looked up by their public client id; Keycloak's internal id is what the update needs.
         found = api("GET", r("/clients?clientId=" + urllib.parse.quote(client["clientId"])))
         print(f"client {client['clientId']}: {'update' if found else 'create'}")
@@ -287,9 +294,60 @@ def ensure_clients(dry):
         if dry:
             continue
         if found:
+            # An existing client is replaced in place; its internal id does not change.
             api("PUT", r(f"/clients/{found[0]['id']}"), client)
+            internal_id = found[0]["id"]
         else:
+            # A new client gets its internal id from Keycloak, which is read back by the public client id.
             api("POST", r("/clients"), client)
+            internal_id = api("GET", r("/clients?clientId=" + urllib.parse.quote(client["clientId"])))[0]["id"]
+        # Scopes and mappers last, now that the client exists.
+        ensure_client_scopes(internal_id, scopes)
+        ensure_client_mappers(internal_id, mappers)
+
+
+def ensure_scopes(dry):
+    """Create or update one client scope per realm/scopes/*.json file (a ClientScopeRepresentation); a scope no file names is left alone."""
+    # Sorted, so a run is deterministic and its output comparable.
+    for path in sorted(glob.glob(os.path.join(SCOPES, "*.json"))):
+        scope = json.loads(open(path).read())
+        # Scopes are looked up by name; Keycloak's internal id is what the update needs.
+        found = [s for s in api("GET", r("/client-scopes")) if s["name"] == scope["name"]]
+        print(f"scope {scope['name']}: {'update' if found else 'create'}")
+        # A dry run reports and changes nothing for scopes.
+        if dry:
+            continue
+        if found:
+            api("PUT", r(f"/client-scopes/{found[0]['id']}"), scope)
+        else:
+            api("POST", r("/client-scopes"), scope)
+
+
+def ensure_client_scopes(internal_id, names):
+    """Make each named scope a default scope of the client (idempotent: Keycloak accepts a repeat); a missing scope is an error, not a skip."""
+    # Most clients name no scope: nothing to do (and no call to make).
+    if not names:
+        return
+    # Every scope of the realm by name, to turn the names in the client file into Keycloak's ids.
+    known = {s["name"]: s["id"] for s in api("GET", r("/client-scopes"))}
+    for name in names:
+        # A typo or a missing scope file stops the run rather than leaving the client without its scope.
+        if name not in known:
+            die(f"client scope {name} does not exist (add realm/scopes/*.json)")
+        # Assigning is idempotent: Keycloak accepts a scope the client already has.
+        api("PUT", r(f"/clients/{internal_id}/default-client-scopes/{known[name]}"))
+
+
+def ensure_client_mappers(internal_id, mappers):
+    """Create or update the client's protocol mappers by name; a mapper the file does not name is left alone."""
+    for mapper in mappers:
+        # Mappers are matched by name within the client.
+        existing = [m for m in api("GET", r(f"/clients/{internal_id}/protocol-mappers/models")) if m["name"] == mapper["name"]]
+        if existing:
+            # An update must carry the mapper's own id.
+            api("PUT", r(f"/clients/{internal_id}/protocol-mappers/models/{existing[0]['id']}"), {**mapper, "id": existing[0]["id"]})
+        else:
+            api("POST", r(f"/clients/{internal_id}/protocol-mappers/models"), mapper)
 
 
 def disable_account_console():
@@ -418,6 +476,7 @@ def main():
     ensure_realm()
     ensure_roles()
     ensure_flow()
+    ensure_scopes(args.dry_run)
     ensure_clients(args.dry_run)
     disable_account_console()
     if args.operator:
