@@ -13,7 +13,7 @@
   "webOrigins": [],
   "attributes": {
     "pkce.code.challenge.method": "S256",
-    "post.logout.redirect.uris": "https://link-in-bio-admin.meddleware.co.uk/admin/",
+    "post.logout.redirect.uris": "https://link-in-bio-admin.meddleware.co.uk/admin/##https://link-in-bio-admin.meddleware.co.uk/cdn-cgi/access/logout?returnTo=https%3A%2F%2Flink-in-bio-admin.meddleware.co.uk%2Fadmin%2F",
     "default.acr.values": "phr",
     "use.refresh.tokens": "false",
     "access.token.lifespan": "300",
