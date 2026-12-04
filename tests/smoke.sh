@@ -5,7 +5,8 @@
 #
 # What it proves: `kc.sh build` works and the optimised image starts READ-ONLY with all capabilities dropped; realm/apply.py runs twice (idempotent); the
 # discovery document names the issuer and offers S256; the passkey browser flow is the realm's browser flow; a client from a file (with a secret
-# substituted from the environment) exists with PKCE S256 required; the operator is created in the bootstrap state and --finish refuses until a key exists.
+# substituted from the environment) exists with PKCE S256 required; the operator is created in the bootstrap state and --finish refuses until a key exists; an identity provider is created
+# only when asked for (--enable-idp wallet, which stops when its variables are missing), its first-login flow has the one create step, and --disable-idp switches it off without deleting it.
 # The browser half (enrolment with a virtual security key, passkey sign-in, logout, break-glass) and the identity-contract conformance suite run in the
 # Meddleware workspace (k8s/base/auth/tests/keycloak-spike), which builds this same Dockerfile.
 #
@@ -65,4 +66,18 @@ curl -s "http://127.0.0.1:$PORT/realms/meddleware/protocol/openid-connect/auth?c
 CLIENT="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/clients?clientId=console")"
 python3 -c 'import json,sys; c=json.loads(sys.argv[1])[0]; assert c["attributes"]["pkce.code.challenge.method"]=="S256"' "$CLIENT" && ok "client from file: PKCE S256 required" || bad "client"
 OUT="$(python3 "$ROOT/realm/apply.py" --finish operator 2>&1)"; grep -q 'no passkey yet' <<< "$OUT" && ok "--finish refuses before a key is enrolled" || bad "--finish did not refuse"
+# Identity providers (opt in): a plain run (above) made none; enabling needs the variables the file names; the first-login flow is one step; disabling keeps the provider and its flow.
+IDPS="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/identity-provider/instances")"
+python3 -c 'import json,sys; assert json.loads(sys.argv[1]) == []' "$IDPS" && ok "a plain apply.py run created no identity provider" || bad "a plain run touched the identity providers"
+python3 "$ROOT/realm/apply.py" --enable-idp wallet > /dev/null 2>&1 && bad "--enable-idp wallet ran without the provider's variables" || ok "--enable-idp wallet stops when the provider's variables are missing"
+IDP_ENV=(WALLET_OIDC_ISSUER=https://wallet.example.test WALLET_OIDC_INTERNAL_BASE=http://localhost:8080 WALLET_OIDC_CLIENT_SECRET="$(rand)")
+OUT="$(env "${IDP_ENV[@]}" python3 "$ROOT/realm/apply.py" --enable-idp wallet 2>&1)" && ok "--enable-idp wallet creates the identity provider" || { printf '%s\n' "$OUT" | tail -3 >&2; bad "--enable-idp wallet failed"; }
+IDP="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/identity-provider/instances/wallet")"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); c=d["config"]; assert d["enabled"] and d["providerId"]=="oidc" and d["firstBrokerLoginFlowAlias"]=="wallet-first-login" and c["pkceMethod"]=="S256" and c["disableUserInfo"]=="true" and c["defaultScope"]=="openid" and c["clientSecret"]=="**********" and not d["trustEmail"] and not d["storeToken"]' "$IDP" \
+  && ok "the wallet provider: oidc, PKCE S256, no userinfo, scope openid, secret not readable, email not trusted, token not stored" || bad "wallet provider settings"
+FLOW="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/authentication/flows/wallet-first-login/executions")"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert [e["providerId"] for e in d]==["idp-create-user-if-unique"] and d[0]["requirement"]=="REQUIRED"' "$FLOW" && ok "wallet-first-login has one step: create the user" || bad "first-login flow"
+python3 "$ROOT/realm/apply.py" --disable-idp wallet > /dev/null 2>&1 && ok "--disable-idp wallet runs without the provider's variables" || bad "--disable-idp failed"
+IDP="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/identity-provider/instances/wallet")"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["enabled"] is False and d["alias"]=="wallet"' "$IDP" && ok "the provider is switched off, not deleted" || bad "disable"
 echo ""; if (( FAIL == 0 )); then printf '[smoke] ALL PASSED (%d checks)\n' "$PASS"; else printf '[smoke] %d FAILED, %d passed\n' "$FAIL" "$PASS" >&2; exit 1; fi

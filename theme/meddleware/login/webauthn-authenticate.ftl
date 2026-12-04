@@ -22,6 +22,15 @@
             <#-- The browser's key prompt opens by itself; this line says what is happening (a polite live region), and the button starts it again if it did not open or was cancelled. -->
             <p id="kc-webauthn-status" class="status" role="status" aria-live="polite"></p>
             <button id="authenticateWebAuthnButton" class="button button-primary" type="button" autofocus>${msg("webauthn-doAuthenticate")}</button>
+            <#-- Another way in, only when the realm has an identity provider that is enabled and visible (Keycloak lists those in `social`; with none enabled the list is empty and nothing is drawn). A plain
+                 link to the provider's own sign-in address, which carries this page's session: no script and no style of its own. -->
+            <#if social?? && social.providers?has_content>
+                <p class="alternative">
+                    <#list social.providers as provider>
+                        <a id="kc-social-${provider.alias}" href="${provider.loginUrl}"><#if provider.alias = "wallet">${msg("walletSignIn")}<#else>${msg("providerSignIn", provider.displayName)}</#if></a>
+                    </#list>
+                </p>
+            </#if>
         </div>
     </#if>
 </@layout.registrationLayout>

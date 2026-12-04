@@ -10,11 +10,12 @@ registry) and for machines (the access-gate Worker). Services do not talk to Key
 | Path | What it is |
 | --- | --- |
 | `Dockerfile` | Upstream Keycloak pinned by digest, then `kc.sh build --db=postgres --health-enabled --metrics-enabled`. The result starts with `start --optimized` on a **read-only root filesystem**. |
-| `realm/apply.py` | Realm as code through Keycloak's admin REST API (idempotent): the realm, the passkey-only browser flow, the clients in `realm/clients/*.json`, and the operator (`--operator`, `--finish`). |
+| `realm/apply.py` | Realm as code through Keycloak's admin REST API (idempotent): the realm, the passkey-only browser flow, the clients in `realm/clients/*.json`, and the operator (`--operator`, `--finish`). Identity providers only when asked for: `--enable-idp NAME` and `--disable-idp NAME`. |
+| `realm/identity-providers/` | One Keycloak identity-provider representation per file, `${NAME}` substituted from the environment like a client file. Today `wallet.json`, the wallet provider ([`wallet-oidc`](https://github.com/meddleware-org/wallet-oidc)); every setting and why is in [its README](realm/identity-providers/README.md). |
 | `realm/clients/` | One Keycloak client representation per file (`"@<flow alias>"` in `authenticationFlowBindingOverrides` is resolved to the flow's id); `${NAME}` is replaced from the environment so secrets and public keys never sit in git. Today: the three registry identities (`registry-ci-push`, `registry-node-pull`, `registry-browser`: service accounts with a client secret, because `docker login` can only send a user name and a password; their tokens live 60 s and are never used, the token service only checks that the grant succeeds). `grafana` (stage 5) and the two operator consoles `content-hub-console` and `link-in-bio-console` (stage 6: confidential, code flow with PKCE, `acr` `phr`, back-channel logout to the console inside the cluster) are there too; the Worker adds its own in stage 7. |
 | `theme/meddleware/login/` | The login theme: page templates (username, password, key sign-in, key registration, errors, sign-out), `css/login.css` on `css/tokens.css` (vendored from `@meddleware/design-tokens`), `js/webauthn.js`, `js/theme-init.js`. |
-| `tests/theme.sh` | Builds the image, applies the realm, and walks every sign-in page in a browser (virtual key): axe, Content-Security-Policy, storage, cookies; screenshots to `$OUT/shots`. |
-| `tests/smoke.sh` | Builds the image, starts it against a throw-away PostgreSQL, applies the realm twice, checks discovery, the flow, a client and the operator state. |
+| `tests/theme.sh` | Builds the image, applies the realm, and walks every sign-in page in a browser (virtual key): axe, Content-Security-Policy, storage, cookies, and the wallet link (absent, present once the provider is enabled, absent again); screenshots to `$OUT/shots`. |
+| `tests/smoke.sh` | Builds the image, starts it against a throw-away PostgreSQL, applies the realm twice, checks discovery, the flow, a client, the operator state and the opt-in identity-provider step. |
 
 ## How sign-in works
 
@@ -28,6 +29,10 @@ registry) and for machines (the access-gate Worker). Services do not talk to Key
 - **A colour-scheme switch** (System, Light, Dark; native radio buttons in the footer). System, the default, follows the device. A choice lasts for the tab (`sessionStorage`, key `mw-color-mode`, written only when Light or Dark is picked) so it survives the pages of one sign-in; nothing is stored for a person who never uses it (storage ledger B15).
 - **A strict Content-Security-Policy and a login theme.** `theme/meddleware/login` (templates, one stylesheet on the platform's design tokens, two small scripts, no font, no image, no inline script or style) is the realm's login theme;
   the realm sends `default-src 'none'; script-src 'self'; style-src 'self'; ...`. `tests/theme.sh` walks every page with a virtual key: axe (light and dark), no policy violation, nothing stored.
+- **A wallet is another way in, and a lower one (opt in).** When the realm has the identity provider `wallet` enabled (`realm/apply.py --enable-idp wallet`), the key page also shows one plain link, "Sign in with your wallet". It goes to the wallet provider,
+  where the person signs a short message; Keycloak creates (or finds) a user named `w-` plus the provider's opaque identifier, with no email, no password and no address. Such a sign-in has `acr` `1`, **never** `phr`: Keycloak does not refuse it, so every
+  application must check `acr` (the consoles do) and authorise by role or membership. An existing user is never linked automatically; an administrator links a wallet to a person. `--disable-idp wallet` switches it off and keeps every link. The
+  whole flow, including the acr rule, is proved by `integrations/wallet-brokering` in the Meddleware workspace. See [`realm/identity-providers/README.md`](realm/identity-providers/README.md).
 - **Machines** use a client with `private_key_jwt` (ES256) and DPoP-bound RFC 9068 access tokens; see the contract.
 
 The full results of the spike that settled these choices are in the Meddleware workspace repository (ADR-0016, "Spike results").
@@ -52,11 +57,15 @@ public Ingress.
 | --- | --- | --- |
 | `KC_*` | the image | Keycloak's runtime options (database, hostname, proxy headers, bootstrap admin). Build-time options are fixed in the `Dockerfile`. |
 | `KC_URL`, `KC_ADMIN`, `KC_ADMIN_PW`, `REALM`, `CLIENTS_DIR` | `realm/apply.py` | The server, an admin of the master realm, the realm name (default `meddleware`) and where client files are read. |
+| `IDPS_DIR`, `WALLET_OIDC_ISSUER`, `WALLET_OIDC_INTERNAL_BASE`, `WALLET_OIDC_CLIENT_SECRET` | `realm/apply.py --enable-idp wallet` | Where identity-provider files are read (default `realm/identity-providers`) and the three values `wallet.json` names: the provider's public origin, the address Keycloak calls inside the cluster, and the client secret. A plain run and `--disable-idp` need none of them. |
 
 ## Troubleshooting
 
 - **`Read-only file system` at start:** the image was not built with `kc.sh build` (use this `Dockerfile`), or `/tmp` and `/opt/keycloak/data` are not writable volumes.
 - **`apply.py: ... needs the environment variable X`:** a client file references `${X}`; export it (a missing variable stops the run on purpose).
+- **`--enable-idp wallet` fails with `requires secure connections`:** the provider's internal address is plain `http` and its host does not resolve (to a private address) from Keycloak. Start the provider's Service first, or use the address the Service has.
+- **A wallet sign-in ends with "User with username ... already exists":** a user named `w-<sub>` exists without a federated link (an administrator removed it). Nothing was linked: that is the design. Restore the link through the admin API (`POST /users/{id}/federated-identity/wallet`), or delete the user.
+- **The wallet link is not on the key page:** the provider is not enabled, or its `hideOnLogin` is `true`. `python3 realm/apply.py --enable-idp wallet`.
 - **The operator cannot sign in with the key:** the sign-in is usernameless, so the key must hold a resident (discoverable) credential for this realm (the realm requires that when a key is registered). If the key page says the key was not used, try again; if it keeps failing, the credential may be missing or not discoverable: run `--operator NAME` (it deletes the old credentials) and enrol again through the printed link.
 
 ## Licence

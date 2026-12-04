@@ -130,6 +130,10 @@ a { color: var(--link, var(--accent)); text-underline-offset: 0.15em; }
 /* The line under the key button (what is happening, or that it did not work). */
 .status { min-height: 1.5em; margin: 0 0 var(--space-xs); }
 
+/* Another way in, under the key button: a plain link (the identity providers the realm offers), with room around it to tap. */
+.alternative { margin: var(--space-sm) 0 0; text-align: center; }
+.alternative a { display: inline-block; margin: 0 0.5rem; padding: 0.5rem 0.25rem; }
+
 /* The rights notice: small, centred, quiet. */
 .notice { text-align: center; color: var(--text); } /* The rights notice under the card. */
 .symbol-link { color: inherit; } /* The Kopimi mark takes the text colour. */

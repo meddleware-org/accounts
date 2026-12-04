@@ -4,7 +4,8 @@
 //   - nothing in localStorage or sessionStorage (until the person picks a colour scheme), and only Keycloak's own cookies.
 // And the behaviour the design promises: a key signs in with no username and no click (one press at most); a wrong username and a wrong password for a real user give the SAME message (no account
 // enumeration); the page says so, and the button retries, when the key prompt cannot complete; the colour switch works and stores only what it says; the theme's files carry a version query string
-// (so a browser never keeps the previous release's CSS or script). It writes a screenshot of every page and scheme to $OUT/shots.
+// (so a browser never keeps the previous release's CSS or script); and the wallet entry point: the key page has no wallet link while the realm has no identity provider, has one plain native link (axe,
+// policy and storage checks as for every page) once `--enable-idp wallet` has run, and has none again after `--disable-idp wallet`. It writes a screenshot of every page and scheme to $OUT/shots.
 //
 // Environment: KC (Keycloak's public base URL as the browser sees it), USER and PASSWORD (a user in the bootstrap state), OUT (directory for screenshots), HOST_RULES (Chromium host mapping),
 // KC_API (Keycloak as this process reaches it, for the token request), APPLY (realm/apply.py, run with this process's environment to close the bootstrap path), THEME_VERSION (the version in theme.properties), PLAYWRIGHT_FROM (a package.json beside node_modules holding
@@ -86,6 +87,8 @@ const csp = (first?.headers()['content-security-policy'] ?? '')
 check('the realm sends the strict Content-Security-Policy', csp.includes("default-src 'none'") && csp.includes("script-src 'self'") && csp.includes("style-src 'self'") && !csp.includes('unsafe-inline'), csp.slice(0, 160))
 await page.waitForSelector('#authenticateWebAuthnButton', { timeout: 15000 }).catch(async () => { console.log('  first page says:', page.url().slice(0, 110), (await page.locator('body').innerText()).replace(/\n+/g, ' | ').slice(0, 300)) })
 check('no username field on the first page (nothing to enumerate), no password field, no "try another way"', (await page.locator('#username, #password, #try-another-way').count()) === 0)
+// No identity provider is enabled in the realm yet: the page offers no other way in.
+check('no wallet link while no identity provider is enabled', (await page.locator('.alternative, #kc-social-wallet').count()) === 0)
 await page.waitForFunction(() => document.getElementById('kc-webauthn-status')?.textContent.includes('not used'), null, { timeout: 15000 })
 // The theme's files carry ?v=<version>, and the stylesheet really applies (the fieldset's border is the theme's 0, not the browser default).
 const urls = await page.evaluate(() => [...document.querySelectorAll('link[rel=stylesheet], script[src]')].map((e) => e.href || e.src).filter((u) => u.includes('/login/meddleware/')))
@@ -199,6 +202,27 @@ console.log('11. the generic error page')
 await page.goto(`${KC}/realms/meddleware/protocol/openid-connect/auth?client_id=does-not-exist&response_type=code&redirect_uri=https%3A%2F%2Fexample.test%2F`)
 await page.waitForSelector('#kc-error-message')
 await inspect('error')
+
+console.log('12. the wallet link: absent, present once the provider is enabled, absent again when it is disabled')
+// The realm script is run as an operator would; the provider's address is a placeholder, because only the page is under test here (the whole flow is integrations/wallet-brokering).
+const wallet = { ...env, WALLET_OIDC_ISSUER: 'http://wallet.localhost:9', WALLET_OIDC_INTERNAL_BASE: 'http://localhost:8080', WALLET_OIDC_CLIENT_SECRET: 'theme-test-secret' }
+execFileSync('python3', [env.APPLY, '--enable-idp', 'wallet'], { env: wallet })
+await page.goto(SIGN_IN)
+// The key could not be used in step 10 (user verification is off), so the page stays and says so.
+await page.waitForFunction(() => document.getElementById('kc-webauthn-status')?.textContent.includes('not used'), null, { timeout: 15000 })
+const link = page.locator('#kc-social-wallet')
+check('one wallet link, a native anchor reading "Sign in with your wallet", inside the page\'s alternatives paragraph', (await link.count()) === 1 && (await link.evaluate((a) => a.tagName)) === 'A' && (await link.innerText()).trim() === 'Sign in with your wallet' && (await link.evaluate((a) => a.parentElement.className)) === 'alternative')
+check('it leads to Keycloak\'s own broker login for the wallet provider (a relative address with the page\'s session in it)', /^\/realms\/meddleware\/broker\/wallet\/login\?.*session_code=/.test((await link.getAttribute('href')) ?? ''))
+check('it needs no script and no style of its own (no inline attribute, no id-less handler)', (await link.evaluate((a) => ['style', 'onclick', 'onkeydown'].filter((name) => a.hasAttribute(name)).length)) === 0)
+check('the page still has no username field, no password field and no "try another way"', (await page.locator('#username, #password, #try-another-way').count()) === 0)
+check('the link has a tap target of at least 24 by 24 pixels (WCAG 2.2 target size)', await link.evaluate((a) => { const box = a.getBoundingClientRect(); return box.width >= 24 && box.height >= 24 }))
+await link.focus()
+check('keyboard focus shows the ring (the theme\'s 3 pixel outline)', (await link.evaluate((a) => getComputedStyle(a).outlineWidth)) === '3px')
+await inspect('passkey-wallet-link')
+execFileSync('python3', [env.APPLY, '--disable-idp', 'wallet'], { env })
+await page.goto(SIGN_IN)
+await page.waitForFunction(() => document.getElementById('kc-webauthn-status')?.textContent.includes('not used'), null, { timeout: 15000 })
+check('no wallet link after --disable-idp wallet', (await page.locator('.alternative, #kc-social-wallet').count()) === 0)
 
 await browser.close()
 console.log(failed === 0 ? '  theme check: ALL PASSED' : `  theme check: ${failed} FAILED`)

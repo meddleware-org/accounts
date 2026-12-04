@@ -16,14 +16,18 @@ a realm. What it builds:
     NAME, so secrets never sit in git (a public key set, such as a machine client's `jwks.string`, is public by design and is written in the file); a missing variable stops the run.
     `defaultClientScopes` (names) and `protocolMappers` in a client file are applied by explicit calls after the client exists.
 
+  * identity providers (opt in, never part of a plain run): `--enable-idp NAME` creates or updates the provider from `realm/identity-providers/NAME.json` (a Keycloak IdentityProviderRepresentation, `${NAME}`
+    substituted like a client file, with its `identityProviderMappers`) and builds the first-login flow the file names; `--disable-idp NAME` switches it off (the button disappears; nothing is deleted, so the
+    federated links survive). A plain run touches no identity provider, so the realm can be applied while a provider is not deployed. See realm/identity-providers/README.md.
+
 The operator user is created by `--operator <username>` (with the bootstrap attribute, a random one-time password printed once to stdout, and the
 register-key required action). Re-running it for an existing user resets them to that bootstrap state, which is the break-glass: the lost credential
 is deleted first.
 
-    KC_URL=https://accounts.example KC_ADMIN=admin KC_ADMIN_PW=... python3 realm/apply.py [--operator NAME] [--dry-run]
+    KC_URL=https://accounts.example KC_ADMIN=admin KC_ADMIN_PW=... python3 realm/apply.py [--operator NAME] [--enable-idp NAME | --disable-idp NAME] [--dry-run]
 
 Environment: KC_URL (base URL, default http://localhost:8080), KC_ADMIN and KC_ADMIN_PW (an admin of the master realm), REALM (default meddleware),
-CLIENTS_DIR (default realm/clients), plus whatever the client files reference. Exit status: 0 on success, 1 on any failed call or missing variable. No telemetry, no third-party call.
+CLIENTS_DIR (default realm/clients), IDPS_DIR (default realm/identity-providers), plus whatever the client files reference. Exit status: 0 on success, 1 on any failed call or missing variable. No telemetry, no third-party call.
 """
 import argparse
 import glob
@@ -59,6 +63,11 @@ ROLES = ("grafana-admin",)
 # not kept, and neither are admin events. They are deleted after EVENT_DAYS days (the operator's own audit trail, nothing more: docs/operations/PRIVACY_BY_DEFAULT.md of the workspace).
 EVENT_TYPES = ("LOGIN", "LOGIN_ERROR", "LOGOUT", "LOGOUT_ERROR", "CODE_TO_TOKEN_ERROR", "CLIENT_LOGIN_ERROR")
 EVENT_DAYS = 30
+# Where the identity-provider files are: one per provider (IDPS_DIR overrides it in tests).
+IDPS = os.environ.get("IDPS_DIR", os.path.join(HERE, "identity-providers"))
+# The first-broker-login flows this script knows how to build, by alias. A provider file names its flow by alias; one not listed here is refused (a typo must not fall back to a flow that links by email).
+WALLET_FLOW = "wallet-first-login"
+FIRST_LOGIN_FLOWS = (WALLET_FLOW,)
 # The admin token, fetched on first use.
 _TOKEN = None
 
@@ -92,7 +101,12 @@ def api(method, path, body=None, allow=()):
         # The caller named the statuses it expects (a 404 while probing for the realm); anything else is a failure.
         if e.code in allow:
             return None
-        die(f"{method} {path}: HTTP {e.code}")
+        # Keycloak explains a refusal in `errorMessage` (for example an identity-provider URL that is not https and does not resolve to a private address); it never echoes a secret, and 200 characters are enough.
+        try:
+            reason = json.loads(e.read()).get("errorMessage", "")[:200]
+        except (ValueError, AttributeError):
+            reason = ""
+        die(f"{method} {path}: HTTP {e.code}" + (f": {reason}" if reason else ""))
 
 
 def r(path):
@@ -338,6 +352,91 @@ def ensure_clients(dry):
         ensure_client_mappers(internal_id, mappers)
 
 
+def strip_comments(value):
+    """Return `value` without the documentation keys: JSON has no comments, so a provider file explains itself in keys that start with `_comment`, which never reach Keycloak."""
+    if isinstance(value, dict):
+        return {k: strip_comments(v) for k, v in value.items() if not k.startswith("_comment")}
+    if isinstance(value, list):
+        return [strip_comments(v) for v in value]
+    return value
+
+
+def ensure_first_login_flow(alias):
+    """Make the first-broker-login flow `alias` exist with exactly one step: create the user when the username is free.
+
+    There is no review-profile page, no email step, no password step and, above all, no step that links to an existing user: a username or an email that happens to match is never trusted (the
+    provider's `sub` is the only fact). If the username is already taken by a user who is not linked to this provider, Keycloak's create step does not complete and the sign-in fails closed. The flow is
+    reconciled in place rather than deleted and rebuilt, because Keycloak refuses to delete a flow that a provider still uses."""
+    if alias not in FIRST_LOGIN_FLOWS:
+        die(f"unknown first-login flow {alias} (this script builds: {', '.join(FIRST_LOGIN_FLOWS)})")
+    quoted = urllib.parse.quote(alias)
+    if not [f for f in api("GET", r("/authentication/flows")) if f["alias"] == alias]:
+        api("POST", r("/authentication/flows"), {"alias": alias, "description": "First sign-in with a wallet: create the user, nothing else (never links to an existing user)", "providerId": "basic-flow", "topLevel": True, "builtIn": False})
+    executions = api("GET", r(f"/authentication/flows/{quoted}/executions"))
+    # Anything but the single create step is removed (a step added by hand, such as an email link, must not survive a run).
+    for e in executions:
+        if e.get("providerId") != "idp-create-user-if-unique":
+            api("DELETE", r(f"/authentication/executions/{e['id']}"))
+    if not [e for e in executions if e.get("providerId") == "idp-create-user-if-unique"]:
+        api("POST", r(f"/authentication/flows/{quoted}/executions/execution"), {"provider": "idp-create-user-if-unique"})
+    execution(alias, "idp-create-user-if-unique", "REQUIRED")
+    # No password-update step after the registration (this user has no password and never will).
+    e = [x for x in api("GET", r(f"/authentication/flows/{quoted}/executions")) if x.get("providerId") == "idp-create-user-if-unique"][0]
+    if not e.get("authenticationConfig"):
+        api("POST", r(f"/authentication/executions/{e['id']}/config"), {"alias": f"{alias}-create", "config": {"require.password.update.after.registration": "false"}})
+
+
+def ensure_identity_provider(name, dry):
+    """Create or update the identity provider in `IDPS/NAME.json`, its first-login flow and its mappers; the provider is left enabled as the file says."""
+    # The name picks a file: letters, digits and hyphens only, so it can never be a path.
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+        die(f"identity provider name {name!r}: lower-case letters, digits and hyphens only")
+    path = os.path.join(IDPS, name + ".json")
+    if not os.path.isfile(path):
+        die(f"no identity provider file {path}")
+    provider = strip_comments(json.loads(substitute(open(path).read(), path)))
+    mappers = provider.pop("identityProviderMappers", [])
+    alias = provider["alias"]
+    flow = provider.get("firstBrokerLoginFlowAlias")
+    # A provider without a flow of ours would use Keycloak's built-in first-login flow, which offers to link by email: refuse that.
+    if flow not in FIRST_LOGIN_FLOWS:
+        die(f"{path}: firstBrokerLoginFlowAlias must be one of {', '.join(FIRST_LOGIN_FLOWS)}")
+    found = api("GET", r(f"/identity-provider/instances/{urllib.parse.quote(alias)}"), allow=(404,))
+    print(f"identity provider {alias}: {'update' if found else 'create'}")
+    # A dry run reports and changes nothing.
+    if dry:
+        return
+    ensure_first_login_flow(flow)
+    if found:
+        api("PUT", r(f"/identity-provider/instances/{urllib.parse.quote(alias)}"), {**found, **provider})
+    else:
+        api("POST", r("/identity-provider/instances"), provider)
+    # Mappers are matched by name within the provider, as a client's are.
+    base = r(f"/identity-provider/instances/{urllib.parse.quote(alias)}/mappers")
+    for mapper in mappers:
+        body = {**mapper, "identityProviderAlias": alias}
+        existing = [m for m in api("GET", base) if m["name"] == mapper["name"]]
+        if existing:
+            api("PUT", f"{base}/{existing[0]['id']}", {**body, "id": existing[0]["id"]})
+        else:
+            api("POST", base, body)
+
+
+def disable_identity_provider(name):
+    """Switch the identity provider `name` off: its button leaves the sign-in pages and its broker endpoint refuses. Nothing is deleted, so a person's federated link survives and works again when it is enabled."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+        die(f"identity provider name {name!r}: lower-case letters, digits and hyphens only")
+    found = api("GET", r(f"/identity-provider/instances/{urllib.parse.quote(name)}"), allow=(404,))
+    # Not there (never enabled): the rollback is already true.
+    if found is None:
+        print(f"identity provider {name}: not present, nothing to disable")
+        return
+    # Keycloak returns the stored client secret masked, and takes the mask to mean "keep the secret".
+    found["enabled"] = False
+    api("PUT", r(f"/identity-provider/instances/{urllib.parse.quote(name)}"), found)
+    print(f"identity provider {name}: disabled (the button is gone; federated links are kept)")
+
+
 def ensure_scopes(dry):
     """Create or update one client scope per realm/scopes/*.json file (a ClientScopeRepresentation); a scope no file names is left alone."""
     # Sorted, so a run is deterministic and its output comparable.
@@ -482,8 +581,12 @@ def main():
     ap.add_argument("--grant", nargs=2, metavar=("NAME", "ROLE"), help="give this user this realm role (one of ROLES)")
     ap.add_argument("--set-email", nargs=2, metavar=("NAME", "EMAIL"), help="set this user's email (marked verified)")
     ap.add_argument("--sign-ins", type=int, metavar="DAYS", help="print the sign-in, failure and sign-out counts per day and client over the last DAYS days (counts only)")
+    ap.add_argument("--enable-idp", metavar="NAME", help="create or update this identity provider from realm/identity-providers/NAME.json (needs the variables the file names); a plain run never touches providers")
+    ap.add_argument("--disable-idp", metavar="NAME", help="switch this identity provider off (rollback: the button disappears, the federated links are kept)")
     ap.add_argument("--dry-run", action="store_true", help="read and print what would change for clients; realm and flow steps still run")
     args = ap.parse_args()
+    if args.enable_idp and args.disable_idp:
+        die("--enable-idp and --disable-idp together: choose one")
     # The admin credentials come from the environment, never from arguments (they would show in process listings).
     for var in ("KC_ADMIN", "KC_ADMIN_PW"):
         if var not in os.environ:
@@ -509,12 +612,19 @@ def main():
     if args.finish:
         finish_operator(args.finish)
         return
+    # Rolling a provider back touches nothing else: the realm, the flows and the clients stay as they are.
+    if args.disable_idp:
+        disable_identity_provider(args.disable_idp)
+        return
     ensure_realm()
     ensure_events()
     ensure_roles()
     ensure_flow()
     ensure_scopes(args.dry_run)
     ensure_clients(args.dry_run)
+    # Last of the realm steps, and only when asked for: the provider's flow and mappers need the realm to be in place.
+    if args.enable_idp:
+        ensure_identity_provider(args.enable_idp, args.dry_run)
     disable_account_console()
     if args.operator:
         ensure_operator(args.operator)

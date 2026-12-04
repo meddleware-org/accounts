@@ -1,0 +1,58 @@
+{
+  "_comment_what": "The wallet provider (ADR-0016 stage 8, wallet-oidc): a person signs a short message with a blockchain wallet and Keycloak brokers the result. A Keycloak IdentityProviderRepresentation; realm/apply.py reads it only for --enable-idp wallet. Keys that start with _comment are documentation and never reach Keycloak.",
+  "_comment_variables": "WALLET_OIDC_ISSUER is the provider's public origin (what the browser opens and what its ID tokens name as issuer, for example https://wallet.meddleware.co.uk). WALLET_OIDC_INTERNAL_BASE is the address Keycloak itself calls (the in-cluster Service, for example http://wallet-oidc.auth.svc:8080). WALLET_OIDC_CLIENT_SECRET is the secret the provider's client registry holds the SHA-256 of; it never sits in git.",
+  "alias": "wallet",
+  "displayName": "Wallet",
+  "providerId": "oidc",
+  "enabled": true,
+  "_comment_trust": "No email arrives and none would be trusted. The token is not stored. The link only ever exists because the provider's sub was seen; nothing else names a person.",
+  "trustEmail": false,
+  "storeToken": false,
+  "addReadTokenRoleOnCreate": false,
+  "authenticateByDefault": false,
+  "linkOnly": false,
+  "_comment_visibility": "Visible on the sign-in pages, so the theme offers a link (Sign in with your wallet). Set hideOnLogin to true to keep the provider reachable only by kc_idp_hint.",
+  "hideOnLogin": false,
+  "_comment_flow": "Built by apply.py: one step, create the user. No review page, no email, no password, and never a link to an existing user by username or email.",
+  "firstBrokerLoginFlowAlias": "wallet-first-login",
+  "config": {
+    "_comment_endpoints": "The browser goes to the public authorizationUrl; Keycloak fetches the token and the key set from the internal address. The issuer is checked against the iss claim of every ID token.",
+    "authorizationUrl": "${WALLET_OIDC_ISSUER}/authorize",
+    "tokenUrl": "${WALLET_OIDC_INTERNAL_BASE}/token",
+    "jwksUrl": "${WALLET_OIDC_INTERNAL_BASE}/jwks.json",
+    "issuer": "${WALLET_OIDC_ISSUER}",
+    "_comment_client": "The provider's registry names this client keycloak and holds the SHA-256 of the secret. client_secret_basic is the method its token endpoint accepts besides private_key_jwt.",
+    "clientId": "keycloak",
+    "clientAuthMethod": "client_secret_basic",
+    "clientSecret": "${WALLET_OIDC_CLIENT_SECRET}",
+    "_comment_pkce": "PKCE with S256 only: the provider refuses a request without it.",
+    "pkceEnabled": "true",
+    "pkceMethod": "S256",
+    "_comment_signature": "ES256 ID tokens, verified against the provider's published key set (Keycloak refetches it on an unknown key id).",
+    "validateSignature": "true",
+    "useJwksUrl": "true",
+    "_comment_userinfo": "The provider has no userinfo endpoint. Its token response carries an opaque access token only because a broker refuses a response without one; the token authorises nothing.",
+    "disableUserInfo": "true",
+    "_comment_scope": "Only openid: the wallets claim (chain and address) is never requested, so an address never reaches Keycloak.",
+    "defaultScope": "openid",
+    "_comment_sync": "IMPORT: attributes are copied once, when the user is created. The username comes from the mapper below.",
+    "syncMode": "IMPORT",
+    "_comment_forwarding": "Nothing the application sent is forwarded to the provider: no login hint, no prompt, no maximum age.",
+    "loginHint": "false",
+    "passMaxAge": "false",
+    "acceptsPromptNoneForwardFromClient": "false",
+    "backchannelSupported": "false"
+  },
+  "identityProviderMappers": [
+    {
+      "_comment_mapper": "The username is w- plus the provider's opaque sub (which already starts w_), so the same wallet is always the same Keycloak user and a person's name is never an address. Keycloak writes usernames in lower case. No mapper copies the wallets claim or anything else into a user attribute.",
+      "name": "username-from-sub",
+      "identityProviderMapper": "oidc-username-idp-mapper",
+      "config": {
+        "syncMode": "IMPORT",
+        "template": "w-${CLAIM.sub}",
+        "target": "LOCAL"
+      }
+    }
+  ]
+}

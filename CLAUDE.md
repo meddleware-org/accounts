@@ -7,8 +7,8 @@ The Meddleware identity provider: a Keycloak image (build-time options baked in)
 
 - `Dockerfile` — upstream Keycloak by digest, the theme copied in, `kc.sh build`, `CMD ["start", "--optimized"]`.
 - `theme/meddleware/login/` — the login theme (extends `base`): `template.ftl` and one template per page, `resources/css/{tokens,login}.css`, `resources/js/{theme-init,webauthn}.js`. Rules: no inline script, style or event handler; no external host; no storage; `tokens.css` is a copy of `@meddleware/design-tokens` `src/tokens.css` (refresh it when the tokens change).
-- `realm/apply.py` — idempotent realm as code over the admin REST API; `realm/clients/*.json` — one client each, `${ENV}` substituted.
-- `tests/theme.sh` + `tests/theme-check.mjs` — the browser test of the theme (axe, CSP, storage, cookies); `tests/smoke.sh` — build + run read-only + apply twice + checks; `tests/clients/` — its fixtures.
+- `realm/apply.py` — idempotent realm as code over the admin REST API; `realm/clients/*.json` — one client each, `${ENV}` substituted. `realm/identity-providers/*.json` — one identity provider each (opt in: `--enable-idp NAME`, rollback `--disable-idp NAME`), `${ENV}` substituted, keys starting `_comment` stripped; today `wallet.json` (the wallet provider) with its first-login flow `wallet-first-login` built by `apply.py`.
+- `tests/theme.sh` + `tests/theme-check.mjs` — the browser test of the theme (axe, CSP, storage, cookies, the wallet link); `tests/smoke.sh` — build + run read-only + apply twice + checks; `tests/clients/` — its fixtures.
 - `.github/workflows/` — `ci.yml` (realm checks, smoke, Trivy) and `docker-publish.yml` (tags `v*`: publish to quay.io and Docker Hub, sign, SBOM, provenance, mirror to the private registry).
 
 ## Commands
@@ -18,7 +18,7 @@ python3 -m py_compile realm/apply.py && shellcheck -S warning tests/smoke.sh
 bash tests/smoke.sh
 ```
 
-The browser half (virtual security key: enrol, passkey sign-in, logout, break-glass) and the conformance suite run from the workspace: `k8s/base/auth/tests/keycloak-spike/run.sh`.
+The browser half (virtual security key: enrol, passkey sign-in, logout, break-glass) and the conformance suite run from the workspace: `k8s/base/auth/tests/keycloak-spike/run.sh`. The wallet brokering test (the provider's real binary, Keycloak from this repository, a test wallet; also the `acr` proof) is `integrations/wallet-brokering/run.sh` in the workspace.
 
 ## Conventions and hard rules
 
@@ -31,6 +31,9 @@ The browser half (virtual security key: enrol, passkey sign-in, logout, break-gl
 - **Key sign-in is automatic.** `webauthn.js` starts `navigator.credentials.get()` as soon as the key page loads and on the button; a cancelled or click-needing prompt (`NotAllowedError`/`AbortError`) is shown in the live region `#kc-webauthn-status`, never submitted to the server as an error. Registration always waits for its button (the key is named first).
 - **The colour switch stores only on a choice** (`sessionStorage` `mw-color-mode`, this tab; System removes it): the test asserts nothing is stored before a choice, only that key after, nothing after System (storage ledger B15). Do not add another storage write.
 - **The realm's Content-Security-Policy is strict** (`realm/apply.py`, `CSP`): a template that needs an inline script or style is a bug in the template. Keycloak's own account console cannot run under it and is disabled; keys are enrolled through the sign-in flow (`--operator`, `--add-key`). Keycloak itself appends one inline `history.replaceState` script to form-post responses, which the policy refuses harmlessly (accepted in the test).
+- **A wallet user is never phishing-resistant and never auto-linked.** `wallet.json` asks the provider for the scope `openid` only (no address reaches Keycloak), `wallet-first-login` has the one create step (never add a review-profile, email, password or "link existing account" step), and the only mapper sets the username `w-<sub>`. Keycloak gives a brokered sign-in `acr` `1` and does not refuse a request for `phr`, so relying parties check `acr` themselves; do not rely on a Keycloak setting for that (`minimum.acr.value` does not apply to brokered sign-ins). Never copy the `wallets` claim into an attribute.
+- **A plain `apply.py` run touches no identity provider** (the realm is applied while the provider is not deployed); only `--enable-idp` creates or updates one and only `--disable-idp` switches one off, without deleting it (the federated links stay). Keycloak takes a plain-`http` provider URL only when its host resolves to a private address.
+- **The wallet link is drawn from Keycloak's `social.providers`** on the key page only (`webauthn-authenticate.ftl`): a native anchor, no script or style of its own. No other page of the passkey-first flow gets it (the error page appears only when something failed).
 - **No telemetry, no third-party call** from the image or the scripts.
 - **Versions:** patch bumps until mainnet (workspace rule); the image tag follows the repository tag.
 

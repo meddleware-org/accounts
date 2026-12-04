@@ -5,10 +5,20 @@ patch bump, breaking changes included.
 
 ## [Unreleased]
 
+Nothing yet; [0.0.6] below is prepared and not yet tagged.
+
+## [0.0.6] - 2026-12-04
+
 ### Added
+- **Wallet sign-in through the wallet provider (ADR-0016 stage 8, FU-0192), opt in.** `realm/apply.py --enable-idp wallet` creates or updates the identity provider in `realm/identity-providers/wallet.json` (an `oidc` provider for `wallet-oidc`: PKCE `S256`, signature checked against the provider's key set, no userinfo, scope `openid` only so an address is never requested, tokens not stored, email not trusted), its first-login flow `wallet-first-login` (one step: create the user; no review page, email, password or linking by username or email) and its mapper (the username is `w-` plus the provider's opaque `sub`). `${NAME}` is substituted from the environment as in a client file. `--disable-idp wallet` switches it off without deleting it, so the federated links survive. A plain run touches no identity provider, so the realm can be applied while the provider is not deployed. The smoke test checks the step; `integrations/wallet-brokering` in the workspace proves the whole flow.
+- **A plain link "Sign in with your wallet" on the key page**, drawn only when an identity provider is enabled and visible (Keycloak's `social.providers`); no script, no style of its own, the strict policy intact. `tests/theme.sh` checks that it is absent with no provider, present (axe in both schemes, no policy violation, nothing stored, no username field) when one is enabled, and absent again after `--disable-idp`.
+- **The acr proof.** A person who signed in with a wallet is not treated as phishing-resistant: with `acr_values=phr` requested, with the claim required, and from an existing session, Keycloak never issues `acr` `phr` for a brokered sign-in (the token carries `acr` `1`, or the sign-in ends with an error), while a passkey sign-in still does. Keycloak does not refuse the sign-in, so every relying party keeps checking `acr` (the consoles do, by the identity contract).
 - Login events: `apply.py` keeps the realm's sign-ins, failed sign-ins, sign-outs, failed code exchanges and failed client logins for 30 days (no admin events, no successful client logins), and `apply.py --sign-ins DAYS` prints the counts per day and client (counts only: no user, address or session). It gives the operator an audit trail, and the console soak (FU-0225) a count that does not depend on anyone's memory. The smoke test checks both.
 - `realm/scopes/*.json` (client scopes) and the machine client `relay-worker` (ADR-0016 stage 7): `private_key_jwt` with ES256, no browser flow, DPoP-bound five-minute `at+jwt` access tokens (RFC 9068, RFC 9449) with the audience mapper for the Walrus relay origin and the scope `relay:upload`. `realm/apply.py` now creates the scopes before the clients and applies a client's `defaultClientScopes` and `protocolMappers` by explicit calls (a client update does not replace them).
 - Clients `content-hub-console` and `link-in-bio-console` for the two operator consoles' sign-in (ADR-0016 stage 6): confidential, authorization code with PKCE `S256`, `default.acr.values` `phr`, an exact redirect URI on the console's own host, and a back-channel logout URL inside the cluster. Their secrets come from `${CONTENT_HUB_CONSOLE_SECRET}` and `${LINK_IN_BIO_CONSOLE_SECRET}`.
+
+### Changed
+- `themeVersion` is 0.0.6 (the key page changed, so the cache-busting query strings change).
 
 ## [0.0.5] - 2026-11-27
 
