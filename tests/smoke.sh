@@ -56,6 +56,10 @@ python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["loginTheme"]==
   && ok "login theme meddleware and the strict Content-Security-Policy are set" || bad "theme or CSP not set"
 ACCT="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/clients?clientId=account-console")"
 python3 -c 'import json,sys; assert json.loads(sys.argv[1])[0]["enabled"] is False' "$ACCT" && ok "the account console client is disabled" || bad "account console still enabled"
+# Login events: kept for 30 days, only the six types the script names, no admin events; and the counting command runs (counts only).
+EVCFG="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/events/config")"
+python3 -c 'import json,sys; c=json.loads(sys.argv[1]); assert c["eventsEnabled"] is True and c["eventsExpiration"]==2592000 and sorted(c["enabledEventTypes"])==sorted(["LOGIN","LOGIN_ERROR","LOGOUT","LOGOUT_ERROR","CODE_TO_TOKEN_ERROR","CLIENT_LOGIN_ERROR"]) and not c["adminEventsEnabled"]' "$EVCFG" && ok "login events are kept for 30 days, six types, no admin events" || bad "event settings"
+python3 "$ROOT/realm/apply.py" --sign-ins 1 2>&1 | grep -q "total sign-ins since" && ok "--sign-ins prints counts" || bad "--sign-ins failed"
 curl -s "http://127.0.0.1:$PORT/realms/meddleware/protocol/openid-connect/auth?client_id=console&response_type=code&redirect_uri=https%3A%2F%2Fconsole.example.test%2Fcallback&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256" | grep -q 'resources/.*/login/meddleware/css/login.css' \
   && ok "the sign-in page is served by the meddleware theme" || bad "the sign-in page does not use the theme"
 CLIENT="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/clients?clientId=console")"

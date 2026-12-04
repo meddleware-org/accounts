@@ -6,6 +6,7 @@ patch bump, breaking changes included.
 ## [Unreleased]
 
 ### Added
+- Login events: `apply.py` keeps the realm's sign-ins, failed sign-ins, sign-outs, failed code exchanges and failed client logins for 30 days (no admin events, no successful client logins), and `apply.py --sign-ins DAYS` prints the counts per day and client (counts only: no user, address or session). It gives the operator an audit trail, and the console soak (FU-0225) a count that does not depend on anyone's memory. The smoke test checks both.
 - `realm/scopes/*.json` (client scopes) and the machine client `relay-worker` (ADR-0016 stage 7): `private_key_jwt` with ES256, no browser flow, DPoP-bound five-minute `at+jwt` access tokens (RFC 9068, RFC 9449) with the audience mapper for the Walrus relay origin and the scope `relay:upload`. `realm/apply.py` now creates the scopes before the clients and applies a client's `defaultClientScopes` and `protocolMappers` by explicit calls (a client update does not replace them).
 - Clients `content-hub-console` and `link-in-bio-console` for the two operator consoles' sign-in (ADR-0016 stage 6): confidential, authorization code with PKCE `S256`, `default.acr.values` `phr`, an exact redirect URI on the console's own host, and a back-channel logout URL inside the cluster. Their secrets come from `${CONTENT_HUB_CONSOLE_SECRET}` and `${LINK_IN_BIO_CONSOLE_SECRET}`.
 

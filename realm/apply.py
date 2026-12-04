@@ -8,6 +8,7 @@ a realm. What it builds:
     verification required and a resident key; unmanaged user attributes enabled for the admin (the bootstrap marker needs them);
   * browser flow `passkey-first` (see ensure_flow): no username step; the security key identifies the user (a resident credential, user verification required, level 2 = `phr`), with a
     one-time-password page (one form with username and password, generic errors) for a first enrolment and for break-glass, which sends the user to register a key;
+  * login events kept for 30 days (ensure_events): who signed in or failed and when, nothing else, so a sign-in can be counted (`--sign-ins DAYS`) and a failed one can be seen;
   * Keycloak's account console disabled (it cannot run under the strict policy; see disable_account_console);
   * the realm roles in ROLES (`--grant NAME ROLE` gives one to a user; `--set-email NAME EMAIL` sets an email);
   * one client scope per file in `realm/scopes/*.json` (a ClientScopeRepresentation), made before the clients;
@@ -54,6 +55,10 @@ OTP_FLOW = "one-time-password"
 PUBLIC_URL = os.environ.get("KC_PUBLIC_URL", "https://accounts.meddleware.co.uk").rstrip("/")
 # Realm roles the platform's clients map to application roles (a client's `roles` claim). `grafana-admin`: Grafana Admin (stage 5, ADR-0016).
 ROLES = ("grafana-admin",)
+# The events Keycloak keeps: sign-ins and their failures, sign-outs, failed code exchanges and failed client logins. Successful client logins (a machine client asks for a token every few minutes) are
+# not kept, and neither are admin events. They are deleted after EVENT_DAYS days (the operator's own audit trail, nothing more: docs/operations/PRIVACY_BY_DEFAULT.md of the workspace).
+EVENT_TYPES = ("LOGIN", "LOGIN_ERROR", "LOGOUT", "LOGOUT_ERROR", "CODE_TO_TOKEN_ERROR", "CLIENT_LOGIN_ERROR")
+EVENT_DAYS = 30
 # The admin token, fetched on first use.
 _TOKEN = None
 
@@ -159,6 +164,33 @@ def ensure_realm():
         if attribute.get("name") in ("firstName", "lastName", "email"):
             attribute.pop("required", None)
     api("PUT", r("/users/profile"), profile)
+
+
+def ensure_events():
+    """Keep the realm's login events (EVENT_TYPES) for EVENT_DAYS days; nothing else is recorded."""
+    cfg = api("GET", r("/events/config"))
+    # Only the keys this script owns change; the listener list (which logs to the server log) is kept as it is.
+    cfg.update({"eventsEnabled": True, "eventsExpiration": EVENT_DAYS * 86400, "enabledEventTypes": list(EVENT_TYPES), "adminEventsEnabled": False, "adminEventsDetailsEnabled": False})
+    api("PUT", r("/events/config"), cfg)
+
+
+def sign_ins(days):
+    """Print how many sign-ins, failures and sign-outs each client had per day over the last `days` days. Counts only: no user, address or session is printed."""
+    import collections
+    import datetime
+    # Keycloak filters by date (a day), newest first; one page of up to 5000 events covers the retention of a single-operator realm.
+    since = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+    kinds = "&".join("type=" + t for t in ("LOGIN", "LOGIN_ERROR", "LOGOUT"))
+    events = api("GET", r(f"/events?{kinds}&dateFrom={since}&max=5000"))
+    counts = collections.Counter()
+    for e in events:
+        day = datetime.datetime.fromtimestamp(e["time"] / 1000, datetime.timezone.utc).date().isoformat()
+        counts[(day, e.get("clientId") or "?", e["type"])] += 1
+    print(f"{'day':<12} {'client':<28} {'sign-ins':>8} {'failed':>7} {'sign-outs':>9}")
+    for day, client in sorted({(d, c) for d, c, _ in counts}):
+        print(f"{day:<12} {client:<28} {counts[(day, client, 'LOGIN')]:>8} {counts[(day, client, 'LOGIN_ERROR')]:>7} {counts[(day, client, 'LOGOUT')]:>9}")
+    total = sum(v for (_, _, t), v in counts.items() if t == "LOGIN")
+    print(f"total sign-ins since {since}: {total}")
 
 
 def ensure_roles():
@@ -449,6 +481,7 @@ def main():
     ap.add_argument("--add-key", metavar="NAME", help="ask this user to register another security key at their next sign-in")
     ap.add_argument("--grant", nargs=2, metavar=("NAME", "ROLE"), help="give this user this realm role (one of ROLES)")
     ap.add_argument("--set-email", nargs=2, metavar=("NAME", "EMAIL"), help="set this user's email (marked verified)")
+    ap.add_argument("--sign-ins", type=int, metavar="DAYS", help="print the sign-in, failure and sign-out counts per day and client over the last DAYS days (counts only)")
     ap.add_argument("--dry-run", action="store_true", help="read and print what would change for clients; realm and flow steps still run")
     args = ap.parse_args()
     # The admin credentials come from the environment, never from arguments (they would show in process listings).
@@ -459,6 +492,9 @@ def main():
         # `--status ALL` lists every user instead of one.
         for u in (api("GET", r("/users?max=200")) if args.status == "ALL" else [{"username": args.status}]):
             status(u["username"])
+        return
+    if args.sign_ins:
+        sign_ins(args.sign_ins)
         return
     if args.add_key:
         add_key(args.add_key)
@@ -474,6 +510,7 @@ def main():
         finish_operator(args.finish)
         return
     ensure_realm()
+    ensure_events()
     ensure_roles()
     ensure_flow()
     ensure_scopes(args.dry_run)
