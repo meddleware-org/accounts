@@ -5,9 +5,12 @@ patch bump, breaking changes included.
 
 ## [Unreleased]
 
-Nothing yet; [0.0.6] below is prepared and not yet tagged.
+Nothing yet.
 
-## [0.0.6] - 2026-12-04
+## [0.0.6] - 2026-12-05
+
+### Security
+- `.trivyignore` accepts three HIGH `sqlite-libs` advisories of the Keycloak base image (CVE-2026-119373, CVE-2026-119379, CVE-2026-119586) until 2026-12-27: unreachable here (Keycloak does not load SQLite and the image has no sqlite3 tool), and upstream has no fixed image yet (FU-0227).
 
 ### Added
 - **Wallet sign-in through the wallet provider (ADR-0016 stage 8, FU-0192), opt in.** `realm/apply.py --enable-idp wallet` creates or updates the identity provider in `realm/identity-providers/wallet.json` (an `oidc` provider for `wallet-oidc`: PKCE `S256`, signature checked against the provider's key set, no userinfo, scope `openid` only so an address is never requested, tokens not stored, email not trusted), its first-login flow `wallet-first-login` (one step: create the user; no review page, email, password or linking by username or email) and its mapper (the username is `w-` plus the provider's opaque `sub`). `${NAME}` is substituted from the environment as in a client file. `--disable-idp wallet` switches it off without deleting it, so the federated links survive. A plain run touches no identity provider, so the realm can be applied while the provider is not deployed. The smoke test checks the step; `integrations/wallet-brokering` in the workspace proves the whole flow.
