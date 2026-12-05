@@ -7,6 +7,14 @@ patch bump, breaking changes included.
 
 Nothing yet.
 
+## [0.0.7] - 2026-12-05
+
+### Fixed
+- The sign-in footer named "Meddleware Limited", which is not the company's name. It now names the trading name, Meddleware, and adds the trading
+  disclosure a company's website must show: "Meddleware is a trading name of Meddleware Ltd, registered in England and Wales, company no. 17599393.
+  Registered office: 66 Paul Street, London EC2A 4NA." with the contact address, as an `<address>`. The wording is in `messages_en.properties`
+  (`noticeOrganisation`, `noticeDisclosure`, `noticeContact`), copied from `@meddleware/design-tokens` `notice.json`.
+
 ## [0.0.6] - 2026-12-05
 
 ### Security

@@ -71,7 +71,9 @@
     </fieldset>
     <footer class="notice">
         <#-- The platform's rights notice for site content: the Kopimi mark (linking to the Kopimi document), the year, the organisation and the statement (docs/legal L-IP-1). -->
-        <small><a class="symbol-link" href="https://meddleware.co.uk/legal/powr.broccoli-kopimi.pdf" target="_blank" rel="noopener noreferrer" aria-label="${msg("noticeSymbolLabel")}"><svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"><path d="M12 4L22 23H2Z" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="12" y="18" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="currentColor">C</text></svg></a> ${.now?string('yyyy')} Meddleware Limited. ${msg("noticeStatement")}</small>
+        <small><a class="symbol-link" href="https://meddleware.co.uk/legal/powr.broccoli-kopimi.pdf" target="_blank" rel="noopener noreferrer" aria-label="${msg("noticeSymbolLabel")}"><svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"><path d="M12 4L22 23H2Z" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="12" y="18" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="currentColor">C</text></svg></a> ${.now?string('yyyy')} ${msg("noticeOrganisation")}. ${msg("noticeStatement")}</small>
+        <#-- The trading disclosure a company's website must show (registered name, where registered, number, registered office) and a contact address. -->
+        <address class="disclosure"><small>${msg("noticeDisclosure")} ${msg("noticeContact")}</small></address>
     </footer>
 </div>
 </body>

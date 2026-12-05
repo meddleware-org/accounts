@@ -137,6 +137,7 @@ a { color: var(--link, var(--accent)); text-underline-offset: 0.15em; }
 /* The rights notice: small, centred, quiet. */
 .notice { text-align: center; color: var(--text); } /* The rights notice under the card. */
 .symbol-link { color: inherit; } /* The Kopimi mark takes the text colour. */
+.disclosure { margin: var(--space-2xs) 0 0; font-style: normal; } /* The trading disclosure under the notice: not italic (the <address> default). */
 
 /* Forced-colours mode keeps the borders the author drew. */
 @media (forced-colors: active) {
