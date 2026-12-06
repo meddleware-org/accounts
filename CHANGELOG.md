@@ -5,7 +5,10 @@ patch bump, breaking changes included.
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+- `tests/live-clients.py remove` (the conformance run's cleanup) deleted the client scope `relay:upload` even when the real realm owned it, which stopped the access-gate Worker's
+  token requests (`Invalid scopes: relay:upload`) and so every relay request (HTTP 502) from 2026-12-05 until the realm was applied again on 2026-12-06. The helper now deletes the
+  scope only when its own `create` made it. No image change: the helper is a test tool and is not shipped.
 
 ## [0.0.7] - 2026-12-05
 
