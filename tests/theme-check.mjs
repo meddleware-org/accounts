@@ -205,7 +205,7 @@ await inspect('error')
 
 console.log('12. the wallet link: absent, present once the provider is enabled, absent again when it is disabled')
 // The realm script is run as an operator would; the provider's address is a placeholder, because only the page is under test here (the whole flow is integrations/wallet-brokering).
-const wallet = { ...env, WALLET_OIDC_ISSUER: 'http://wallet.localhost:9', WALLET_OIDC_INTERNAL_BASE: 'http://localhost:8080', WALLET_OIDC_CLIENT_SECRET: 'theme-test-secret' }
+const wallet = { ...env, WALLET_OIDC_ISSUER: 'https://wallet.example.test', WALLET_OIDC_INTERNAL_BASE: 'http://localhost:8080', WALLET_OIDC_CLIENT_SECRET: 'theme-test-secret' }
 execFileSync('python3', [env.APPLY, '--enable-idp', 'wallet'], { env: wallet })
 await page.goto(SIGN_IN)
 // The key could not be used in step 10 (user verification is off), so the page stays and says so.
