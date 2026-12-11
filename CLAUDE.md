@@ -1,7 +1,7 @@
 # CLAUDE.md — accounts
 
 The Meddleware identity provider: a Keycloak image (build-time options baked in) and the realm as code. It is deployed in the `auth` namespace of the instance (Meddleware workspace,
-`post-bootstrap/_prepared/auth-keycloak`, ADR-0016, stage 2). Services call it only through the identity contract (`identity-contract` repository); nothing in this repository is called by code.
+`k8s/base/auth/keycloak` in the workspace repository, ADR-0016, stage 2). Services call it only through the identity contract (`identity-contract` repository); nothing in this repository is called by code.
 
 ## Layout
 

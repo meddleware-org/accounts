@@ -29,10 +29,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Compiles the script without running it.
       - name: Python syntax
-        run: python3 -m py_compile realm/apply.py
+        run: python3 -m py_compile realm/apply.py tests/lint-clients.py
+
+      # The real client and scope files against the platform's policy (no implicit or direct grants, PKCE S256, exact https redirects, a passkey
+      # for people, DPoP and a signed key for the Worker), and the lint's own refusals: no Keycloak needed (FU-0265).
+      - name: Client files follow the policy
+        run: python3 tests/lint-clients.py
+
+      - name: The lint refuses each weakening
+        run: bash tests/lint-clients-test.sh
       # Warnings and above fail the job.
       - name: shellcheck
-        run: shellcheck -S warning tests/smoke.sh
+        run: shellcheck -S warning tests/smoke.sh tests/lint-clients-test.sh
 
   # The whole image and realm run end to end (about two minutes).
   smoke:

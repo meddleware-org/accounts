@@ -159,7 +159,7 @@ and users have no password, so nobody is admitted; the risk is a half-applied re
 second run keeps `browserFlow` = `passkey-first`. Proposed as a new follow-up (with F2).
 
 ### F4 — No test applies the real client files
-**Severity:** Low   **Disposition:** DEFERRED (FU-0265)
+**Severity:** Low   **Disposition:** RESOLVED 2026-12-11 (FU-0265: `tests/lint-clients.py` checks every real client and scope file against the policy, `tests/lint-clients-test.sh` proves it refuses each weakening, both run in `ci.yml`)
 **Where:** `tests/smoke.sh:45` (`CLIENTS_DIR="$HERE/clients"`), `tests/theme.sh:43`, `ci.yml`.
 **Issue:** smoke applies one fixture client; theme applies a copy of `bootstrap.json`. The eight real client files and `realm/scopes/relay-upload.json` are never
 applied or linted in CI (`py_compile` and `shellcheck` do not read them): a JSON error, a missing variable or a weakened setting would pass CI.
@@ -232,7 +232,7 @@ session rows (not read). B14 lists five cookies while `theme-check.mjs:133` acce
 **Remediation:** FU-0194 (add the rows, measure the pod-log period, tighten the cookie regex to the five names).
 
 ### F12 — Documentation drift and an incomplete `SECURITY.md`
-**Severity:** Low   **Disposition:** DEFERRED (FU-0266)
+**Severity:** Low   **Disposition:** RESOLVED 2026-12-11 (FU-0266: the Dockerfile comment, CLAUDE.md's path, the README's Worker client and the three missing variables, SECURITY.md's Security model and Disclosure sections; the base manifest's tag follows the release)
 **Where:** `Dockerfile:26`; `CLAUDE.md:4`; `README.md:15`; `SECURITY.md`; `k8s/base/auth/keycloak/keycloak.yaml:53`.
 **Issue:** (1) `Dockerfile:26` says the theme "is added here when the theme exists; until then the upstream theme runs": it is copied at line 20. (2) `CLAUDE.md:4` names
 `post-bootstrap/_prepared/auth-keycloak`; the manifests are `k8s/base/auth/keycloak`. (3) `README.md:15` says "the Worker adds its own in stage 7": `relay-worker.json` is in the

@@ -5,6 +5,12 @@ patch bump, breaking changes included.
 
 ## [Unreleased]
 
+### Added
+- `tests/lint-clients.py` and its refusal test run in CI: every real client and scope file is checked against the platform's policy without a Keycloak (audit F4, FU-0265).
+
+### Changed
+- Documentation drift corrected (the Dockerfile comment, `CLAUDE.md`, the README's client list and its three missing variables) and `SECURITY.md` gains its Security model and Disclosure sections (audit F12, FU-0266).
+
 ## [0.0.8] - 2026-12-11
 
 ### Changed

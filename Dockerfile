@@ -23,7 +23,7 @@ COPY --chown=1000:0 theme/ /opt/keycloak/themes/
 # URL, hostname, proxy headers, the bootstrap admin) is a runtime option, so one image serves every instance.
 RUN /opt/keycloak/bin/kc.sh build --db=postgres --health-enabled=true --metrics-enabled=true
 
-# The login theme and any provider JARs are added here when the theme exists (FU-0182 "custom login theme"); until then the upstream theme runs.
+# The login theme is copied above (`theme/`); any provider JAR would be added here (none is needed today).
 
 # Runs as the image's own non-root user (uid 1000); the platform's manifests set it explicitly too.
 ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
