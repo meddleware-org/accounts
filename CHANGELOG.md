@@ -8,6 +8,7 @@ patch bump, breaking changes included.
 ## [0.0.8] - 2026-12-11
 
 ### Changed
+- `themeVersion` is 0.0.8 (the cache-busting query strings change with every release).
 - The Keycloak base is upstream's rebuild of 26.8.2 (digest `b12c63c2…`, built 2026-12-07). Its operating-system layer carries the fixed `sqlite-libs`, so the three `.trivyignore` entries for CVE-2026-119373, CVE-2026-119379 and CVE-2026-119586 are removed (the scan passes without them: FU-0227). The Guava exception stays until it expires or Keycloak bundles Guava 33.7.2.
 
 ### Fixed
