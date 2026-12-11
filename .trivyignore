@@ -7,14 +7,3 @@
 # with the next Keycloak release. Accepted by the maintainer on 2026-11-27. Revisit: when a Keycloak release bundles Guava 33.7.2 or later, and in any
 # case by the expiry below. Recorded in FU-0213.
 CVE-2026-102554 exp:2026-12-27
-
-# CVE-2026-119373, CVE-2026-119379 and CVE-2026-119586 (HIGH, `sqlite-libs` 3.34.1-11.el9_8 in the Keycloak base image's operating-system layer; fixed in
-# RHEL's 3.34.1-12.el9_9): a heap-buffer denial of service, code execution through a crafted session file, and command execution through the `.recover`
-# command of the sqlite3 shell. Not reachable here: Keycloak is a Java service that uses PostgreSQL; it neither loads libsqlite3 nor ships or runs the
-# sqlite3 tool, and the image has no shell for anyone to start one (the runtime is read-only and runs as an unprivileged user). Cannot be fixed by us
-# without rebuilding the upstream image's operating-system layer (the base is ubi9-micro with no package manager); upstream `26.8.2-3` is still the digest
-# pinned in the Dockerfile (built 2026-11-19). Accepted by the maintainer on 2026-12-05. Revisit: when a Keycloak image carries the fixed sqlite-libs, and in
-# any case by the expiry below. Recorded in FU-0227.
-CVE-2026-119373 exp:2026-12-27
-CVE-2026-119379 exp:2026-12-27
-CVE-2026-119586 exp:2026-12-27

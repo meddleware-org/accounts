@@ -5,6 +5,11 @@ patch bump, breaking changes included.
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-11
+
+### Changed
+- The Keycloak base is upstream's rebuild of 26.8.2 (digest `b12c63c2…`, built 2026-12-07). Its operating-system layer carries the fixed `sqlite-libs`, so the three `.trivyignore` entries for CVE-2026-119373, CVE-2026-119379 and CVE-2026-119586 are removed (the scan passes without them: FU-0227). The Guava exception stays until it expires or Keycloak bundles Guava 33.7.2.
+
 ### Fixed
 - `tests/live-clients.py remove` (the conformance run's cleanup) deleted the client scope `relay:upload` even when the real realm owned it, which stopped the access-gate Worker's
   token requests (`Invalid scopes: relay:upload`) and so every relay request (HTTP 502) from 2026-12-05 until the realm was applied again on 2026-12-06. The helper now deletes the
