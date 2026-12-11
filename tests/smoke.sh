@@ -55,6 +55,20 @@ python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["browserFlow"]=
   && ok "browser flow is passkey-first (no username step); user verification required" || bad "realm settings"
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["loginTheme"]=="meddleware" and "script-src '"'"'self'"'"'" in d["browserSecurityHeaders"]["contentSecurityPolicy"] and "unsafe-inline" not in d["browserSecurityHeaders"]["contentSecurityPolicy"]' "$REALM" \
   && ok "login theme meddleware and the strict Content-Security-Policy are set" || bad "theme or CSP not set"
+# FU-0264: the explicit baseline is in force, the built-in clients refuse the password grant, the holding flow exists, and --dry-run reads only and reports drift.
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["registrationAllowed"] is False and d["resetPasswordAllowed"] is False and d["bruteForceProtected"] is True and d["ssoSessionIdleTimeout"]==1800 and d["ssoSessionMaxLifespan"]==36000 and d["accessTokenLifespan"]==300' "$REALM" \
+  && ok "the realm baseline is explicit (no registration, no reset, brute-force protection, set lifetimes)" || bad "realm baseline"
+BUILTIN="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/clients?clientId=admin-cli")"
+python3 -c 'import json,sys; assert json.loads(sys.argv[1])[0]["directAccessGrantsEnabled"] is False' "$BUILTIN" && ok "the realm's built-in admin-cli refuses the password grant" || bad "admin-cli password grant"
+HOLD="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/authentication/flows/maintenance/executions")"
+python3 -c 'import json,sys; e=json.loads(sys.argv[1]); assert [x["providerId"] for x in e]==["deny-access-authenticator"] and e[0]["requirement"]=="REQUIRED"' "$HOLD" && ok "the holding flow only denies" || bad "holding flow"
+python3 "$ROOT/realm/apply.py" --dry-run > /dev/null 2>&1 && ok "--dry-run on a matching realm exits 0" || bad "--dry-run reported drift on a fresh realm"
+# Drift the realm by hand, then prove the dry run reports it without repairing it, and a real run repairs it.
+curl -s -o /dev/null -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"registrationAllowed": true}' "http://127.0.0.1:$PORT/admin/realms/meddleware"
+OUT="$(python3 "$ROOT/realm/apply.py" --dry-run 2>&1)" && bad "--dry-run exited 0 on a drifted realm" || { grep -q 'drift: realm registrationAllowed' <<< "$OUT" && ok "--dry-run exits non-zero and names the drifted setting" || bad "--dry-run drift output: $OUT"; }
+STILL="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware" | python3 -c 'import json,sys; print(json.load(sys.stdin)["registrationAllowed"])')"
+[[ "$STILL" == True ]] && ok "--dry-run changed nothing" || bad "--dry-run repaired the realm"
+python3 "$ROOT/realm/apply.py" > /dev/null 2>&1 && python3 "$ROOT/realm/apply.py" --dry-run > /dev/null 2>&1 && ok "a real run repairs the drift" || bad "a real run did not repair the drift"
 ACCT="$(curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/admin/realms/meddleware/clients?clientId=account-console")"
 python3 -c 'import json,sys; assert json.loads(sys.argv[1])[0]["enabled"] is False' "$ACCT" && ok "the account console client is disabled" || bad "account console still enabled"
 # Login events: kept for 30 days, only the six types the script names, no admin events; and the counting command runs (counts only).

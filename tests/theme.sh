@@ -4,13 +4,14 @@
 #
 #   tests/theme.sh
 #
-# Environment: CONTAINER_TOOL (podman or docker), PLAYWRIGHT_FROM (a package.json beside a node_modules with playwright-core and @axe-core/playwright; default the Meddleware workspace's repos/ui), OUT (default a
+# Environment: CONTAINER_TOOL (podman or docker), PLAYWRIGHT_FROM (a package.json beside a node_modules with playwright-core and @axe-core/playwright; default tests/package.json after `npm ci` in tests/), OUT (default a
 # temporary directory, printed). Hostnames are kc.localhost (a secure context, which WebAuthn requires) mapped by the browser to the published port. Exit status 0 only if every check passed.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$HERE")"
 TOOL="${CONTAINER_TOOL:-podman}"
-export PLAYWRIGHT_FROM="${PLAYWRIGHT_FROM:-$ROOT/../ui/package.json}"
+# The tooling is this repository's own tests/package.json (npm ci in tests/); PLAYWRIGHT_FROM points elsewhere only for a checkout that has no install.
+export PLAYWRIGHT_FROM="${PLAYWRIGHT_FROM:-$HERE/package.json}"
 ID="accounts-theme-$$"
 # free_port: a TCP port nobody is listening on.
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }

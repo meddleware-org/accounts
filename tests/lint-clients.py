@@ -48,6 +48,7 @@ def exact_https(uri):
 def check_client(name, c, problems):
     """Every rule for one client."""
     def bad(msg):
+        """Record one problem, prefixed with the client file's name."""
         problems.append(f"{name}: {msg}")
     attrs = c.get("attributes", {}) or {}
     if c.get("clientId") != name:

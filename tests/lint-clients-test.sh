@@ -5,7 +5,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LINT="$HERE/lint-clients.py"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 pass=0; fail=0
+# ok <label>: count and print a passing check.
 ok()  { pass=$((pass + 1)); echo "  ok    $1"; }
+# bad <label>: count and print a failing check.
 bad() { fail=$((fail + 1)); echo "  FAIL  $1"; }
 
 # The real files are clean.

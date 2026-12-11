@@ -1,0 +1,11 @@
+{
+  "name": "accounts-theme-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Tooling for tests/theme.sh only (the browser test of the login theme). Not published, not part of the image.",
+  "license": "0BSD",
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "playwright-core": "1.66.0"
+  }
+}

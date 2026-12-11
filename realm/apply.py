@@ -68,6 +68,18 @@ IDPS = os.environ.get("IDPS_DIR", os.path.join(HERE, "identity-providers"))
 # The first-broker-login flows this script knows how to build, by alias. A provider file names its flow by alias; one not listed here is refused (a typo must not fall back to a flow that links by email).
 WALLET_FLOW = "wallet-first-login"
 FIRST_LOGIN_FLOWS = (WALLET_FLOW,)
+# The realm's baseline: the settings that decide who can get in and for how long, written explicitly (never left to a Keycloak default that a release or a stray click can change) and read
+# back after every apply. Sign-in is by security key only, so there is nothing to register, nothing to reset, and no "remember me"; failed password sign-ins (the bootstrap path) back off.
+BASELINE = {
+    "registrationAllowed": False, "registrationEmailAsUsername": False, "resetPasswordAllowed": False, "rememberMe": False, "editUsernameAllowed": False,
+    "bruteForceProtected": True, "permanentLockout": False, "failureFactor": 5, "maxFailureWaitSeconds": 900,
+    # A browser session idles out after 30 minutes and ends after 10 hours; a token lives 5 minutes; an authorisation code 1 minute.
+    "ssoSessionIdleTimeout": 1800, "ssoSessionMaxLifespan": 36000, "accessTokenLifespan": 300, "accessCodeLifespan": 60,
+}
+# Keycloak's own clients in the realm: none of them needs the password grant (a username and password posted straight to the token endpoint, which skips the sign-in flow and its key).
+BUILTIN_CLIENTS = ("admin-cli", "security-admin-console")
+# The holding flow: it only denies. While the sign-in flows are rebuilt the realm is bound to it, so a failed or interrupted run leaves every sign-in refused, never the built-in username and password flow.
+HOLD_FLOW = "maintenance"
 # The admin token, fetched on first use.
 _TOKEN = None
 
@@ -150,6 +162,7 @@ def ensure_realm():
         "webAuthnPolicyPasswordlessResidentKey": "required", "webAuthnPolicyPasswordlessRpEntityName": "Meddleware",
         # The same physical key cannot be registered twice (a second key must be a different one), so "two keys" always means two.
         "webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister": True,
+        **BASELINE,
     }
     # A 404 means the realm does not exist yet: create it with the settings; otherwise update the existing realm in place.
     if api("GET", r(""), allow=(404,)) is None:
@@ -178,6 +191,61 @@ def ensure_realm():
         if attribute.get("name") in ("firstName", "lastName", "email"):
             attribute.pop("required", None)
     api("PUT", r("/users/profile"), profile)
+    # Read back: a setting Keycloak ignored or reset must stop the run, not pass unnoticed.
+    drift = baseline_drift(api("GET", r("")))
+    if drift:
+        die("the realm baseline did not take: " + "; ".join(drift))
+
+
+def baseline_drift(realm):
+    """The differences between a realm representation and BASELINE, as readable lines (empty when it matches)."""
+    # A missing key counts as drift: an unset value is a default, and defaults are what the baseline replaces.
+    return [f"{k}: want {want!r}, have {realm.get(k)!r}" for k, want in BASELINE.items() if realm.get(k) != want]
+
+
+def ensure_builtin_clients():
+    """Switch off the password grant on Keycloak's own clients in this realm (BUILTIN_CLIENTS)."""
+    for client_id in BUILTIN_CLIENTS:
+        found = api("GET", r("/clients?clientId=" + urllib.parse.quote(client_id)))
+        # Only a client that exists and still allows the grant is written; the realm may not carry one of them.
+        if found and found[0].get("directAccessGrantsEnabled"):
+            found[0]["directAccessGrantsEnabled"] = False
+            api("PUT", r(f"/clients/{found[0]['id']}"), found[0])
+
+
+def drift():
+    """Read the realm and list every way it differs from what a run would make it; changes nothing. Used by `--dry-run`."""
+    out = []
+    realm = api("GET", r(""), allow=(404,))
+    # No realm: everything else is moot.
+    if realm is None:
+        return [f"realm {REALM} does not exist"]
+    out += [f"realm {d}" for d in baseline_drift(realm)]
+    # The security headers must carry the policy this script owns (the report-only mode is a deliberate, temporary exception).
+    if os.environ.get("CSP_MODE") != "report-only" and (realm.get("browserSecurityHeaders") or {}).get("contentSecurityPolicy") != CSP:
+        out.append("realm contentSecurityPolicy differs")
+    flows = {f["alias"]: f for f in api("GET", r("/authentication/flows"))}
+    # The realm must sign in with the passkey-first flow, and both flows must exist.
+    for alias in (FLOW, OTP_FLOW):
+        if alias not in flows:
+            out.append(f"flow {alias} is missing")
+    if flows.get(FLOW) and realm.get("browserFlow") != FLOW:
+        out.append(f"realm browserFlow is {realm.get('browserFlow')!r}, want {FLOW!r}")
+    events = api("GET", r("/events/config"))
+    if not (events.get("eventsEnabled") and events.get("eventsExpiration") == EVENT_DAYS * 86400 and sorted(events.get("enabledEventTypes") or []) == sorted(EVENT_TYPES)):
+        out.append("events configuration differs")
+    existing_roles = {x["name"] for x in api("GET", r("/roles"))}
+    out += [f"realm role {name} is missing" for name in ROLES if name not in existing_roles]
+    for client_id in BUILTIN_CLIENTS + ("account", "account-console"):
+        found = api("GET", r("/clients?clientId=" + urllib.parse.quote(client_id)))
+        if not found:
+            continue
+        # The built-in clients must refuse the password grant; the account console must be off.
+        if client_id in BUILTIN_CLIENTS and found[0].get("directAccessGrantsEnabled"):
+            out.append(f"client {client_id} allows the password grant")
+        if client_id not in BUILTIN_CLIENTS and found[0].get("enabled", True):
+            out.append(f"client {client_id} is enabled")
+    return out
 
 
 def ensure_events():
@@ -249,13 +317,20 @@ def ensure_flow():
     the same message. It exists for a first enrolment or break-glass: a user without the `bootstrap` marker is refused after the password, and a signed-in bootstrap user is sent to register a key
     by their required action. Nobody meets it by signing in to an application.
 
-    Both are rebuilt on every run (they are small), so a change here reaches the realm by running this script; the realm points at the built-in flow while the old ones are deleted."""
+    Both are rebuilt on every run (they are small), so a change here reaches the realm by running this script. While the old ones are deleted and the new ones built the realm points at the
+    `maintenance` flow, which only denies: a run that stops half-way leaves sign-in refused (and the next run repairs it), never open to the built-in username and password flow."""
     flows = api("GET", r("/authentication/flows"))
+    # The holding flow is made once and kept: a single execution that refuses everyone.
+    if not [f for f in flows if f["alias"] == HOLD_FLOW]:
+        api("POST", r("/authentication/flows"), {"alias": HOLD_FLOW, "providerId": "basic-flow", "topLevel": True, "builtIn": False})
+        api("POST", r(f"/authentication/flows/{urllib.parse.quote(HOLD_FLOW)}/executions/execution"), {"provider": "deny-access-authenticator"})
+        execution(HOLD_FLOW, "deny-access-authenticator", "REQUIRED")
     old = [f for f in flows if f["alias"] in (FLOW, OTP_FLOW, KEY_FLOW, "passkey-browser")]
+    # Bind the holding flow even when there is nothing old to delete, so the whole rebuild runs closed.
+    realm = api("GET", r(""))
+    realm["browserFlow"] = HOLD_FLOW
+    api("PUT", r(""), realm)
     if old:
-        realm = api("GET", r(""))
-        realm["browserFlow"] = "browser"
-        api("PUT", r(""), realm)
         # A client bound to a flow keeps the flow from being deleted: clear the override first (ensure_clients sets it again from the new flow's id).
         for c in api("GET", r("/clients")):
             if (c.get("authenticationFlowBindingOverrides") or {}).get("browser"):
@@ -305,6 +380,9 @@ def ensure_flow():
     realm = api("GET", r(""))
     realm["browserFlow"] = FLOW
     api("PUT", r(""), realm)
+    # Read back: the realm must now sign in with the passkey-first flow and nothing else.
+    if api("GET", r("")).get("browserFlow") != FLOW:
+        die(f"the realm's browser flow is not {FLOW} after the rebuild")
 
 
 def substitute(text, path):
@@ -583,7 +661,7 @@ def main():
     ap.add_argument("--sign-ins", type=int, metavar="DAYS", help="print the sign-in, failure and sign-out counts per day and client over the last DAYS days (counts only)")
     ap.add_argument("--enable-idp", metavar="NAME", help="create or update this identity provider from realm/identity-providers/NAME.json (needs the variables the file names); a plain run never touches providers")
     ap.add_argument("--disable-idp", metavar="NAME", help="switch this identity provider off (rollback: the button disappears, the federated links are kept)")
-    ap.add_argument("--dry-run", action="store_true", help="read and print what would change for clients; realm and flow steps still run")
+    ap.add_argument("--dry-run", action="store_true", help="change nothing: print every difference between the realm and what a run would make it (realm baseline, flows, events, roles, built-in clients, clients, scopes); exit 1 when there is any")
     args = ap.parse_args()
     if args.enable_idp and args.disable_idp:
         die("--enable-idp and --disable-idp together: choose one")
@@ -616,15 +694,29 @@ def main():
     if args.disable_idp:
         disable_identity_provider(args.disable_idp)
         return
+    # A dry run only reads: the drift list, then what each client, scope and provider file would do. It never creates a flow, a role or a setting.
+    if args.dry_run:
+        found = drift()
+        for line in found:
+            print("drift: " + line)
+        ensure_scopes(True)
+        ensure_clients(True)
+        if args.enable_idp:
+            ensure_identity_provider(args.enable_idp, True)
+        if args.operator:
+            die("--operator changes the realm and cannot be a dry run")
+        print(f"dry run: {len(found)} difference(s) in the realm settings" if found else "dry run: the realm settings match")
+        sys.exit(1 if found else 0)
     ensure_realm()
     ensure_events()
     ensure_roles()
     ensure_flow()
-    ensure_scopes(args.dry_run)
-    ensure_clients(args.dry_run)
+    ensure_scopes(False)
+    ensure_clients(False)
     # Last of the realm steps, and only when asked for: the provider's flow and mappers need the realm to be in place.
     if args.enable_idp:
-        ensure_identity_provider(args.enable_idp, args.dry_run)
+        ensure_identity_provider(args.enable_idp, False)
+    ensure_builtin_clients()
     disable_account_console()
     if args.operator:
         ensure_operator(args.operator)

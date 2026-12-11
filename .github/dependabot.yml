@@ -25,3 +25,13 @@ updates:
     groups:
       github-actions:
         patterns: ['*']
+  # The theme test's tooling (Playwright and axe), pinned exactly in tests/package.json; one pull request moves both.
+  - package-ecosystem: npm
+    directory: /tests
+    # The same weekly rhythm and queue limit as the other ecosystems.
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      theme-tests:
+        patterns: ['*']

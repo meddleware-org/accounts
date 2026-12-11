@@ -2,8 +2,8 @@ name: CI
 
 # Continuous integration gate for accounts: on every push and pull request, and on the tagged commit of a release (docker-publish.yml calls it).
 #
-# Jobs: realm (Python syntax and a shell check of the smoke test), smoke (build the image, start it read-only against PostgreSQL, apply the realm,
-# check discovery, the flow and a client), scan (Trivy on the built image: fixable CRITICAL and HIGH fail the run).
+# Jobs: realm (Python syntax, the client lint and the baseline test, a shell check of the smoke test), smoke (build the image, start it read-only against PostgreSQL, apply the realm,
+# check discovery, the flow and a client), theme (the login theme in Chromium), scan (Trivy on the built image: fixable CRITICAL and HIGH fail the run).
 on:
   push:
     branches: ["**"]
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Compiles the script without running it.
       - name: Python syntax
-        run: python3 -m py_compile realm/apply.py tests/lint-clients.py
+        run: python3 -m py_compile realm/apply.py tests/lint-clients.py tests/baseline-test.py
 
       # The real client and scope files against the platform's policy (no implicit or direct grants, PKCE S256, exact https redirects, a passkey
       # for people, DPoP and a signed key for the Worker), and the lint's own refusals: no Keycloak needed (FU-0265).
@@ -38,9 +38,13 @@ jobs:
 
       - name: The lint refuses each weakening
         run: bash tests/lint-clients-test.sh
+
+      # The realm baseline and the drift report against an in-memory fake of the admin API (FU-0264): a drifted setting is named, a dry run writes nothing.
+      - name: The realm baseline and drift report
+        run: python3 -I tests/baseline-test.py
       # Warnings and above fail the job.
       - name: shellcheck
-        run: shellcheck -S warning tests/smoke.sh tests/lint-clients-test.sh
+        run: shellcheck -S warning tests/smoke.sh tests/theme.sh tests/lint-clients-test.sh
 
   # The whole image and realm run end to end (about two minutes).
   smoke:
@@ -54,6 +58,32 @@ jobs:
         env:
           CONTAINER_TOOL: docker
         run: bash tests/smoke.sh
+
+  # The login theme in a real browser (FU-0265, audit F5): axe in both colour schemes, no Content-Security-Policy violation, nothing stored, only Keycloak's cookies, the key sign-in with a
+  # virtual security key, the wallet link. The release workflow calls this file, so a tag cannot ship a theme that fails it.
+  theme:
+    name: Theme browser test (axe, CSP, storage)
+    runs-on: ubuntu-latest
+    steps:
+      # The commit under test.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The test tooling's Node (the same major as the fleet's frontend jobs).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      # Exact versions from the committed lockfile; no install scripts run.
+      - name: Install the test tooling
+        working-directory: tests
+        run: npm ci --ignore-scripts
+      # The browser the test drives, with the system libraries it needs.
+      - name: Install Chromium
+        working-directory: tests
+        run: npx playwright-core install --with-deps chromium
+      # The runner has Docker, not podman; the script takes either.
+      - name: Run tests/theme.sh
+        env:
+          CONTAINER_TOOL: docker
+        run: bash tests/theme.sh
 
   # The built image has no fixable critical or high vulnerability.
   scan:

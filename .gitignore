@@ -3,3 +3,5 @@ __pycache__/
 # Editor and OS files.
 .DS_Store
 *.swp
+# Tooling installed for tests/theme.sh.
+node_modules/

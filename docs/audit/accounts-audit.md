@@ -72,7 +72,7 @@ The gaps are in what is not pinned or tested:
 processing record. **Run:** a parse of `apply.py` and every JSON file, a one-off check of the eight client files, `check-docs.mjs --report`. **Not run:**
 `smoke.sh`, `theme.sh` (they need containers and a browser), the conformance suite, anything against the cluster.
 
-**Dispositions (16 findings):** RESOLVED 0 · DEFERRED 4 (F1, F6, F10, F11) · OPEN 5 (F2 to F5, F12) · ACCEPTED-RISK 1 (F7) · ADJUDICATED 3 (F8, F9, F13) ·
+**Dispositions (16 findings, as of the first pass; F2 to F5 and F12 were resolved 2026-12-11, F5 partly):** RESOLVED 0 · DEFERRED 4 (F1, F6, F10, F11) · OPEN 5 (F2 to F5, F12) · ACCEPTED-RISK 1 (F7) · ADJUDICATED 3 (F8, F9, F13) ·
 Positive 3 (F14 to F16). **Counts by severity:** Low 12 · Info 1 · Positive 3.
 
 ## Threat model / trust boundaries
@@ -134,7 +134,7 @@ the fixes or the exception is renewed with a new reason.
 newer upstream image exists was not checked (no network).
 
 ### F2 — The realm baseline is partly Keycloak's defaults and is not asserted
-**Severity:** Low   **Disposition:** DEFERRED (FU-0264)
+**Severity:** Low   **Disposition:** RESOLVED 2026-12-11 (FU-0264: `BASELINE` is set explicitly and read back by `ensure_realm`, `admin-cli` and `security-admin-console` refuse the password grant, `--dry-run` reports drift; live realm applied, then a clean dry run; `tests/baseline-test.py` and `smoke.sh` assert it. The live realm had brute-force protection off and a failure factor of 30: both now match the baseline)
 **Where:** `realm/apply.py:139-180` (`ensure_realm`), `484-494` (`disable_account_console`).
 **Issue:** the script sets a short list (TLS requirement, `acr.loa.map`, WebAuthn policy, theme, headers, user profile). It does not set or check (a) the
 built-in client `admin-cli`, which Keycloak creates with Direct Access Grants (the password grant) on, nor `security-admin-console` (only `account` and
@@ -148,7 +148,7 @@ client's browser flow); the token would be for `admin-cli`, not a console, so th
 them back in `smoke.sh`. Proposed as a new follow-up.
 
 ### F3 — The flow rebuild is not atomic, and `--dry-run` is not a dry run
-**Severity:** Low   **Disposition:** DEFERRED (FU-0264)
+**Severity:** Low   **Disposition:** RESOLVED 2026-12-11 (FU-0264: the rebuild runs behind the deny-only `maintenance` flow and reads the result back, so a failed run leaves sign-in refused, not open to the built-in flow; `--dry-run` only reads and exits 1 on drift; `smoke.sh` proves a dry run repairs nothing)
 **Where:** `realm/apply.py:253-307` (`ensure_flow`), `586` (help text), `619-624` (`main`).
 **Issue:** every run points the realm at the built-in `browser` flow, deletes `passkey-first`, `one-time-password` and older flows, clears the clients' overrides,
 then rebuilds. A failure in between (`die` on any HTTP error) leaves the built-in username-and-password flow bound. `--dry-run` says "realm and flow steps still
@@ -168,7 +168,7 @@ applied or linted in CI (`py_compile` and `shellcheck` do not read them): a JSON
 exact `https` redirect on every standard-flow client; `acr` `phr` default on consoles; machine clients without redirects), run in `ci.yml`. Proposed as a new follow-up.
 
 ### F5 — The theme's browser test is outside CI and the release gate, and is narrower than the fleet sweep
-**Severity:** Low   **Disposition:** DEFERRED (FU-0265)
+**Severity:** Low   **Disposition:** PARTLY RESOLVED 2026-12-11 (FU-0265: `tests/theme.sh` now runs as the `theme` CI job, so the release gate runs it; its tooling is pinned in `tests/package.json`; the narrower-than-fleet-sweep half (320 px reflow, 200 % text, forced colours, reduced motion, Firefox and WebKit) stays open)
 **Where:** `tests/theme.sh:8-12` (needs `PLAYWRIGHT_FROM`, default the workspace's `repos/ui`), `tests/theme-check.mjs:19,27,63`, `ci.yml`, `docker-publish.yml` (`verify` calls CI).
 **Issue:** CI runs the realm checks, smoke and Trivy. `theme.sh` (axe in both schemes, CSP violations, nothing stored, only Keycloak's cookies, the key sign-in, the
 wallet link) runs only where the workspace is checked out, so a tag can ship a theme that fails axe or the policy. The check is narrower than the A11Y lens: axe
@@ -291,8 +291,8 @@ read-only, non-root, no capabilities, no service-account token.
 | I6 | No secret in git or output (except the one-time password, once) | `apply.py:310-317,538-539` | inspection | HOLDS (code-only) |
 | I7 | Only the realm's protocol endpoints are routed publicly | `ingress.yaml:59-92` | inspection | HOLDS (code-only) |
 | I8 | Every real client: PKCE S256, exact redirect, no implicit or password grant | `realm/clients/*.json` | this pass's check; no test | GAP (F4) |
-| I9 | Registration, brute-force and session settings are as intended | none in code | none | GAP (F2) |
-| I10 | A failed or dry run never leaves the realm off the passkey flow | none | none | GAP (F3) |
+| I9 | Registration, brute-force and session settings are as intended | `apply.py` `BASELINE` | `baseline-test.py`, `smoke.sh` | HOLDS |
+| I10 | A failed or dry run never leaves the realm off the passkey flow | `apply.py` `HOLD_FLOW` | `smoke.sh` | HOLDS |
 | I11 | The image runs read-only, non-root, no capability | `keycloak.yaml:42-48,151-157` | `smoke.sh` (`--read-only --cap-drop ALL`) | HOLDS (not run here) |
 | I12 | Login events: 30 days, six types, no admin events | `apply.py:183-188` | `smoke.sh` (config read back) | HOLDS (F9) |
 | I13 | The theme stores nothing before a choice and sets no cookie of its own | `theme-init.js` | `theme-check.mjs:58,133,186` | HOLDS (not run here) |
