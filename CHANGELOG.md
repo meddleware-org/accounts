@@ -5,6 +5,15 @@ patch bump, breaking changes included.
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-12-12
+
+### Added
+- The fleet accessibility sweep (`defineA11ySuite` from `@meddleware/frontend-config`) runs over the login theme's pages that need no registered key (the key page when the prompt is cancelled and when it errors, the one-time-password page, wrong credentials, the error page): WCAG 2.2 AA and AAA in light and dark and every season, 320 px reflow, 200 % text, forced colours, reduced motion, and a keyboard pass, in Chromium, Firefox, WebKit and a phone viewport in each engine (400 checks). It is part of `tests/theme.sh` and so of the `theme` CI job and the release gate (audit F5, FU-0265). `SWEEP_ONLY=1 tests/theme.sh` reruns only the sweep.
+
+### Fixed
+- The colour-scheme switch sits inside the page's footer landmark, so no page content is outside a landmark (the sweep's `region` finding: it was a fieldset between `main` and `footer`).
+- The theme test reaches Keycloak at `localhost` on the published port instead of a host name mapped by Chromium alone, so every browser engine can run it.
+
 ## [0.0.9] - 2026-12-12
 
 ### Added

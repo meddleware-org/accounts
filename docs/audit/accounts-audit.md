@@ -168,7 +168,7 @@ applied or linted in CI (`py_compile` and `shellcheck` do not read them): a JSON
 exact `https` redirect on every standard-flow client; `acr` `phr` default on consoles; machine clients without redirects), run in `ci.yml`. Proposed as a new follow-up.
 
 ### F5 — The theme's browser test is outside CI and the release gate, and is narrower than the fleet sweep
-**Severity:** Low   **Disposition:** PARTLY RESOLVED 2026-12-11 (FU-0265: `tests/theme.sh` now runs as the `theme` CI job, so the release gate runs it; its tooling is pinned in `tests/package.json`; the narrower-than-fleet-sweep half (320 px reflow, 200 % text, forced colours, reduced motion, Firefox and WebKit) stays open)
+**Severity:** Low   **Disposition:** RESOLVED 2026-12-12 (FU-0265: `tests/theme.sh` runs as the `theme` CI job and so in the release gate; the fleet sweep `defineA11ySuite` runs over every page that needs no key in Chromium, Firefox, WebKit and a phone viewport of each engine, 400 checks: AA and AAA, 320 px reflow, 200 % text, forced colours, reduced motion, keyboard; it found one real defect, the colour switch outside a landmark, fixed in 0.0.10)
 **Where:** `tests/theme.sh:8-12` (needs `PLAYWRIGHT_FROM`, default the workspace's `repos/ui`), `tests/theme-check.mjs:19,27,63`, `ci.yml`, `docker-publish.yml` (`verify` calls CI).
 **Issue:** CI runs the realm checks, smoke and Trivy. `theme.sh` (axe in both schemes, CSP violations, nothing stored, only Keycloak's cookies, the key sign-in, the
 wallet link) runs only where the workspace is checked out, so a tag can ship a theme that fails axe or the policy. The check is narrower than the A11Y lens: axe

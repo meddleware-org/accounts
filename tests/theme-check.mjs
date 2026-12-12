@@ -7,7 +7,7 @@
 // (so a browser never keeps the previous release's CSS or script); and the wallet entry point: the key page has no wallet link while the realm has no identity provider, has one plain native link (axe,
 // policy and storage checks as for every page) once `--enable-idp wallet` has run, and has none again after `--disable-idp wallet`. It writes a screenshot of every page and scheme to $OUT/shots.
 //
-// Environment: KC (Keycloak's public base URL as the browser sees it), USER and PASSWORD (a user in the bootstrap state), OUT (directory for screenshots), HOST_RULES (Chromium host mapping),
+// Environment: KC (Keycloak's public base URL as the browser sees it), USER and PASSWORD (a user in the bootstrap state), OUT (directory for screenshots), HOST_RULES (an optional Chromium host mapping),
 // KC_API (Keycloak as this process reaches it, for the token request), APPLY (realm/apply.py, run with this process's environment to close the bootstrap path), THEME_VERSION (the version in theme.properties), PLAYWRIGHT_FROM (a package.json beside node_modules holding
 // playwright-core and @axe-core/playwright). Prints one PASS/FAIL line per check and exits 1 on any failure.
 import { createRequire } from 'node:module'
@@ -24,7 +24,7 @@ let failed = 0
 const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : ` (${detail})`}`) }
 fs.mkdirSync(`${env.OUT}/shots`, { recursive: true })
 
-const browser = await chromium.launch({ headless: true, args: [`--host-resolver-rules=${env.HOST_RULES}`] })
+const browser = await chromium.launch({ headless: true, args: env.HOST_RULES ? [`--host-resolver-rules=${env.HOST_RULES}`] : [] })
 const ctx = await browser.newContext()
 const page = await ctx.newPage()
 const cdp = await ctx.newCDPSession(page)
