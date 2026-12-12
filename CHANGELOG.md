@@ -5,7 +5,7 @@ patch bump, breaking changes included.
 
 ## [Unreleased]
 
-## [0.0.9] - 2026-12-11
+## [0.0.9] - 2026-12-12
 
 ### Added
 - The realm baseline (`BASELINE` in `realm/apply.py`) is explicit and read back after every apply: registration, password reset and "remember me" off, brute-force protection on (five failures, back-off up to 15 minutes, no permanent lock-out), SSO session idle 30 minutes and maximum 10 hours, access token 5 minutes, authorisation code 1 minute. The built-in `admin-cli` and `security-admin-console` clients no longer allow the password grant (audit F2, FU-0264).
@@ -17,6 +17,7 @@ patch bump, breaking changes included.
 - `--dry-run` is a dry run: it reads only, prints `drift: ...` lines for the realm settings, security headers, flows, events, roles, built-in clients and account console, then what each client, scope and provider file would do, and exits 1 when anything differs (audit F3, FU-0264).
 - The flow rebuild is fail-closed: the realm is bound to a `maintenance` flow that only denies while the sign-in flows are deleted and rebuilt, and the end state is read back. A run that stops half-way leaves every sign-in refused instead of bound to Keycloak's built-in username and password flow (audit F3).
 - Documentation drift corrected (the Dockerfile comment, `CLAUDE.md`, the README's client list and its three missing variables) and `SECURITY.md` gains its Security model and Disclosure sections (audit F12, FU-0266).
+- `.trivyignore` gains CVE-2026-136270 (glibc `AT_SECURE` in the base image's micro layer; not reachable by a non-root, read-only, no-new-privileges process) until 2026-12-26, accepted by the maintainer on 2026-12-12.
 - `themeVersion` is 0.0.9.
 
 ## [0.0.8] - 2026-12-11
